@@ -24,4 +24,6 @@ Any future operating system implementation will live in a separate repository.
 - [Exokernel](exokernel.md) covers application-level resource management,
   findings from the original prototypes, and questions for modern hardware.
 
-See [AGENTS.md](AGENTS.md) for the project’s research and documentation guidance.
+The [research workflow](research-workflow.md) explains how findings lead to
+design decisions. [AGENTS.md](AGENTS.md) provides research and documentation
+guidance.

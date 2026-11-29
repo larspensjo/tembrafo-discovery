@@ -1,0 +1,70 @@
+# Research and Design Workflow
+
+Exploration, synthesis, and specification can inform one another as evidence
+accumulates. A conflict in synthesis may send a topic back to exploration, and
+an experiment may change which candidates are worth pursuing. See
+[AGENTS.md](AGENTS.md) for the project’s research and documentation guidance.
+
+```mermaid
+flowchart TD
+    R[Exploration of existing work] --> C[Explore project-specific candidates]
+    C --> S[Synthesis]
+    C --> E[Experiments and further research]
+    S --> E
+    S -->|Gaps or conflicts| R
+    E -->|New evidence| R
+    E --> C
+    E --> S
+    S --> P[Specification]
+```
+
+## Exploration
+
+Start by understanding the problem a concept addressed, how it works, and
+what the original research demonstrated under its assumptions and conditions.
+Record limitations and open questions even if the concept has no immediate
+application to the project.
+
+For a candidate adaptation or original idea, link to the findings that
+inspired it where applicable. Explain which problem it might address, how it
+could work, what benefit you expect, and what trade-offs or assumptions come
+with it. Preserve plausible alternatives and cross-reference related ideas
+when their relationship is known.
+
+When an assumption matters to a design choice, frame it as a question that
+further reading or a small experiment can answer. Record the result with the
+candidate and update its rationale where the evidence changes it.
+
+## Synthesis
+
+Compare candidates across topics. Look for shared principles and useful
+combinations, then check whether their assumptions, invariants, and resource
+demands are compatible. Record conflicts, alternatives, and questions that
+could change the comparison.
+
+When recording a decision, state what was accepted, deferred, or rejected.
+Explain which alternatives were considered and why the available evidence
+supports the outcome. Link back to the relevant findings, candidate notes, or
+experiment results. Record what new evidence or changed assumptions would
+justify revisiting the decision. Update the record when a decision is superseded.
+
+## Specification
+
+Use the synthesis record to derive design principles, requirements, a
+high-level architecture, and a roadmap. Connect each requirement and major
+design choice to its supporting findings. Use the roadmap to plan how to
+resolve remaining uncertainties, validate the design, and sequence a future
+implementation.
+
+## Where to record the work
+
+Keep topic notes under `research/<topic>/`. Use `research.md` for published
+findings and `application.md` for project-specific candidates and open questions.
+Link the application note to the findings that motivate its candidates. See the
+[Exokernel research note](research/exokernel/research.md) and
+[application note](research/exokernel/application.md) for an example.
+
+Use the root [synthesis note](synthesis.md) for cross-topic findings, open
+architectural questions, and design decisions. Give the specification
+deliverables their own files as they become substantial enough to use
+independently.

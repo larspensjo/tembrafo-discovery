@@ -31,5 +31,7 @@ in a separate repository.
   Identify accepted design decisions explicitly.
 - Record relevant hardware, workloads, and measurement conditions for experiments.
   Verify AI-assisted claims against sources or measurements.
-- Keep notes concise and at the repository root while they remain easy to navigate.
+- Keep topic notes concise under `research/<topic>/`. Use `research.md` for
+  findings and `application.md` for project-specific candidates. Record
+  project-wide synthesis and decisions in `synthesis.md` at the repository root.
   Add structure when the volume or shape of the research warrants it.
