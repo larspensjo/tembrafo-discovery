@@ -31,10 +31,15 @@ kernel enforces access rules for blocks.
 
 - **Aegis/ExOS (1995).** On MIPS-based DECstations, the authors demonstrated
   low-overhead resource primitives and application-level implementations of
-  virtual memory and interprocess communication. An application-level stride
-  scheduler used directed yields to achieve close to the intended 3:2:1 share
-  in a three-process counter workload. Many primitive timings were warm-cache
-  microbenchmarks. [Engler et al. (1995), §§4–7][engler95]
+  virtual memory (VM) and interprocess communication (IPC). The SOSP paper's
+  abstract reports 10–100× for most measured Aegis primitives and 5–40× for
+  measured ExOS VM and IPC primitives relative to Ultrix. The March draft gives
+  5–50× for the latter range. On the DEC5000/125, ExOS handled a protection trap
+  in 4.8 µs versus 161 µs on Ultrix, while removing read protections from 100
+  pages took 143 µs on ExOS versus 102 µs on Ultrix. These timings came from
+  repeated operations in single-user mode. An application-level stride scheduler
+  also achieved close to the intended 3:2:1 share in a three-process counter
+  workload. [Engler et al. (1995), abstract and §§4–7][engler95] · [March draft][engler95draft]
 - **Xok/ExOS (1997).** On 200 MHz Pentium Pro systems with 64 MB of RAM and
   SCSI disks, common unmodified Unix applications generally performed
   comparably to the FreeBSD and OpenBSD configurations tested. Some I/O
@@ -43,6 +48,13 @@ kernel enforces access rules for blocks.
   throughput of the fastest Unix HTTP server in the comparison. That result
   combined several optimizations and depended on workload and document size.
   [Kaashoek et al. (1997), §§6–7][kaashoek97]
+- **Xok/ExOS under contention.** On the same hardware, Xok/ExOS and FreeBSD
+  took roughly comparable time to complete a mix of CPU- and I/O-intensive
+  jobs selected for similar performance in isolation. Xok/ExOS completed a
+  second mix faster, with the gap widening up to five concurrent jobs. In that
+  mix, archive extraction and recursive copying benefited from C-FFS. The
+  authors used matching randomized job sequences on both systems.
+  [Kaashoek et al. (1997), §8][kaashoek97]
 - **Shared state adds complexity.** Some of ExOS's global tables remained
   writable by other processes. The authors estimated the cost of protecting
   those tables by adding system calls to writes. They also reported difficulty
@@ -51,13 +63,55 @@ kernel enforces access rules for blocks.
   about how applications use their resources.
   [Kaashoek et al. (1997), §§6.3 and 9.2][kaashoek97]
 
-## Original papers
+Engler's thesis describes regenerating data as one option for an application
+pager on Xok. It also reports that the team repeatedly introduced extensible
+interfaces before supplying usable defaults, which led clients to copy and
+modify low-level code. [Engler (1999), §§3.1 and 6.3.3][engler99pdf]
+
+## Related research on caching and reclamation
+
+- **Application-controlled file caching (1994).** Cao et al. let the Ultrix
+  kernel allocate cache space among processes while applications chose their
+  own replacement policies. On a DEC 5000/240 with SCSI disks, selected
+  single-application workloads saw up to about 80% fewer block I/Os and 45%
+  shorter elapsed time. The gains depended on the workload and cache size. The
+  authors also tested mixtures of two to four concurrent applications.
+  [Cao et al. (1994), §5][cao94]
+- **Application-assisted memory management (2003).** Iyer's thesis proposal
+  used a kernel memory-pressure metric to help applications decide whether to
+  retain data or discard and later regenerate it. In a prototype Mozilla
+  adaptation on image-heavy pages, the browser could shrink its cache under
+  pressure. Expected reuse mattered alongside the cost of rebuilding any one
+  object. The evaluation mostly used an 800 MHz Athlon with 256 MB of RAM.
+  [Iyer (2003), §§2.3 and 4.2][iyer03]
+- **Fuchsia discardable memory.** Zircon lets clients lock discardable virtual
+  memory objects during use. Under pressure the kernel can discard the contents
+  of unlocked objects. A subsequent lock reports whether discard occurred,
+  giving the application a chance to regenerate the contents before reuse.
+  [Fuchsia memory reclamation documentation][fuchsia-discard]
+- **Predictable memory reclamation (2026).** Brumm accounts for estimated
+  mapping teardown time in L4Re. Estimates based on mean component latencies
+  exceeded observed teardown times in the reported mapping benchmarks. The
+  tests ran mostly on one core of a dual-socket Xeon Platinum 8358 server. The
+  timing model was empirical, and controller and allocator cleanup were outside
+  the measured path. [Brumm, §§5–6][brumm26]
+
+## Original Exokernel sources
 
 - Dawson R. Engler, M. Frans Kaashoek, and James O'Toole Jr. (SOSP 1995).
   [Exokernel: An Operating System Architecture for Application-Level Resource
   Management][engler95].
 - M. Frans Kaashoek et al. (SOSP 1997).
   [Application Performance and Flexibility on Exokernel Systems][kaashoek97].
+- Dawson R. Engler (MIT doctoral thesis, 1999).
+  [The Exokernel Operating System Architecture][engler99] · [PDF mirror][engler99pdf].
 
 [engler95]: https://pdos.csail.mit.edu/6.828/2006/readings/engler95exokernel.pdf
+[engler95draft]: https://www.cs.utexas.edu/~dahlin/Classes/UGOS/reading/engler95exokernel.pdf
 [kaashoek97]: https://pdos.csail.mit.edu/papers/exo-sosp97/exo-sosp97.html
+[engler99]: https://dspace.mit.edu/entities/publication/43da0e71-fc36-4b4a-803f-e1e11ef1d701
+[engler99pdf]: https://u.cs.biu.ac.il/~wisemay/2os/microkernels/exokernel.pdf
+[cao94]: https://www.cs.columbia.edu/~nieh/teaching/e6118_s00/papers/pei_osdi94.pdf
+[iyer03]: https://citeseerx.ist.psu.edu/document?doi=c3b57e1b78cd8437fd2649290de84efcc0fa628a&repid=rep1&type=pdf
+[fuchsia-discard]: https://fuchsia.dev/fuchsia-src/concepts/memory/memory_reclamation#discardable-vmos
+[brumm26]: https://drops.dagstuhl.de/storage/00lipics/lipics-vol375-ecrts2026/html/LIPIcs.ECRTS.2026.15/LIPIcs.ECRTS.2026.15.html
