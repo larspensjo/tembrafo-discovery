@@ -63,3 +63,61 @@ nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv
 vulkaninfo --summary
 vulkaninfo | Select-String -Pattern 'queueCount|queueFlags'
 ```
+
+## How much driver does one operation need?
+
+**Device discovery and boot graphics.** Tembrafo could read the PCI vendor and
+device IDs with its PCI support. If UEFI exposes a linear framebuffer on this
+card, the bootloader can pass its address, dimensions, stride and pixel format
+to the kernel. The CPU can then draw into the existing display mode. Both
+operations require **zero bytes of NVIDIA driver software in the OS image**.
+Submitting a program to the GPU's compute engines is a separate capability.
+[PCI device resources](https://docs.kernel.org/PCI/sysfs-pci.html) ·
+[UEFI Graphics Output Protocol](https://uefi.org/specs/UEFI/2.10/12_Protocols_Console_Support.html#graphics-output-protocol)
+
+**One Vulkan compute dispatch on the stock Windows driver.** On the PC above,
+a headless 64-bit process selected PCI device `10de:2482`, dispatched one
+shader invocation that wrote 42 to a storage buffer initialized to zero, and
+read back 42 after a compute-to-host barrier and queue completion. The test
+used a precompiled SPIR-V shader and disabled implicit Vulkan layers. A Win32
+module snapshot taken before destroying the device showed the following files.
+Sizes are logical file lengths on disk.
+
+| Scope on driver 621.24 | Size |
+| --- | ---: |
+| Active display-driver package directory, sum of 221 files | 2.87 GiB |
+| Active kernel driver, `nvlddmkm.sys` | 97.5 MiB |
+| Package DLLs present in the process, `nvoglv64.dll`, `nvgpucomp64.dll`, `nvrtum64.dll` | 40.5 + 110.5 + 44.4 MiB |
+| Kernel file plus those three DLLs | **293.0 MiB** |
+
+The driver service's `ImagePath` identified the active package directory.
+The process also mapped `vulkan-1.dll` (1.6 MiB) and `nvspcap64.dll`
+(1.4 MiB) from the system directory. The 293.0 MiB subtotal identifies four
+files in a working installation. Establishing a minimum installation would
+require checking which components can be omitted and which additional files
+or services the driver uses outside the process. Resident memory and VRAM
+usage require separate measurements.
+
+**A smaller native compute implementation.** tinygrad v0.14.0 has a direct
+PCI backend for NVIDIA compute. Its compute backend (`ops_nv.py`, 848 physical
+lines), device setup (`nvdev.py`, 163) and hardware/firmware interface
+(`ip.py`, 661) total **1,672 lines, 106,837 source bytes**. This count includes
+blank lines and comments and covers those three files only. The backend uses
+shared PCI and memory-management code, generated hardware definitions,
+compiler or precompiled program support, and a Python runtime. It supplies
+compute for tinygrad. Standard Vulkan, display management and multi-client
+isolation would add separate requirements for Tembrafo.
+[Runtime interfaces](https://docs.tinygrad.org/runtime/) ·
+[Compute backend](https://github.com/tinygrad/tinygrad/blob/v0.14.0/tinygrad/runtime/ops_nv.py) ·
+[Device setup](https://github.com/tinygrad/tinygrad/blob/v0.14.0/tinygrad/runtime/support/nv/nvdev.py) ·
+[Firmware interface](https://github.com/tinygrad/tinygrad/blob/v0.14.0/tinygrad/runtime/support/nv/ip.py)
+
+That release selects three NVIDIA 570.144 firmware files for the GA10x Ampere
+path. In the 20251125 Linux firmware archive, the GSP file is 63,571,696 bytes
+and the two boot files are 61,304 and 24,684 bytes, totaling **60.7 MiB
+uncompressed**. The main file's SHA-256 matched the digest in tinygrad. Its
+ELF `.fwimage` section alone is 63,541,248 bytes (60.6 MiB). These figures
+describe this firmware revision and backend. The local GPU test above used
+Windows Vulkan. The direct PCI backend was inspected from source.
+[Versioned firmware files](https://gitlab.com/kernel-firmware/linux-firmware/-/tree/20251125/nvidia/ga102/gsp) ·
+[NVIDIA firmware provenance](https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware/+/refs/tags/20251125/WHENCE)
