@@ -1,8 +1,35 @@
 # Research guidance
 
-- Keep work focused on research and architectural discovery. Use small, isolated experiments when they can answer a specific research question. OS implementation is outside the repository's scope.
-- In exploration, document each concept's motivation, assumptions, trade-offs, and open questions. Keep architectural choices open as evidence accumulates.
-- In synthesis, compare candidate combinations, check whether their assumptions and invariants are compatible, and record the evidence behind architectural decisions.
-- In specification, trace requirements, high-level design choices, and roadmap milestones back to the findings that support them.
-- Cite sources and distinguish observations from hypotheses. For experiments, record relevant hardware, workloads, and measurement conditions. Verify AI-assisted claims against sources or measurements.
-- Keep notes at the repository root while that remains easy to navigate. Add structure when the volume or shape of the research warrants it.
+Keep this repository focused on research and architectural discovery. Use small,
+isolated experiments to answer specific research questions. Keep OS implementation
+in a separate repository.
+
+## Exploration
+
+- Evaluate concepts on their own merits before combining them. Treat conventional
+  OS designs as candidates and keep architectural choices open as evidence
+  accumulates.
+- Record the problem each concept addresses, how it works, what the original
+  research demonstrated, and its assumptions, limitations, trade-offs, and open
+  questions.
+- Where relevant, examine how modern hardware, Rust, and current development
+  techniques could change those trade-offs. Treat claims about the effect of
+  AI-assisted development on implementation and verification effort as hypotheses.
+
+## Synthesis and specification
+
+- Look for recurring principles, promising combinations, and conflicts. Check
+  whether the assumptions and invariants of candidate concepts are compatible.
+- Record the evidence and trade-offs behind accepted design decisions. Trace
+  design principles, requirements, high-level design choices, and roadmap
+  milestones back to the findings that support them.
+
+## Research notes
+
+- Cite original sources where available. Distinguish published findings and local
+  measurements from proposed adaptations, original ideas, and hypotheses.
+  Identify accepted design decisions explicitly.
+- Record relevant hardware, workloads, and measurement conditions for experiments.
+  Verify AI-assisted claims against sources or measurements.
+- Keep notes concise and at the repository root while they remain easy to navigate.
+  Add structure when the volume or shape of the research warrants it.

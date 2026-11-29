@@ -1,9 +1,22 @@
 # Operating System Research
 
-This project explores operating system concepts and uses the findings to develop an architecture and specification. Its scope is research and architectural discovery. The final phase produces a roadmap for a future implementation.
+This project explores how a modern operating system could manage resources and
+expose hardware capabilities. It starts with individual concepts and research
+findings, then uses the evidence to develop an architecture and specification.
 
-1. **Exploration.** Discover, catalogue, and evaluate operating system concepts while keeping architectural choices open.
-2. **Synthesis.** Investigate how promising concepts can be adapted, extended, and combined into a coherent architecture.
-3. **Specification.** Derive requirements, a high-level design, and an implementation roadmap from the research findings.
+1. **Exploration.** Document and evaluate operating system concepts while keeping
+   architectural choices open.
+2. **Synthesis.** Compare how promising concepts can be adapted and combined.
+   Check whether their assumptions are compatible and record the evidence
+   behind design decisions.
+3. **Specification.** Use the findings to define design principles, requirements,
+   a high-level architecture, and an implementation roadmap.
 
-Research interests include performance, innovative resource management, Rust, minimizing invalid system states, modern hardware, and AI-assisted development.
+Research interests include performance and resource efficiency, resource
+management informed by application-specific knowledge, abstractions for modern
+hardware, and ways to use Rust to prevent invalid system states. The project
+also explores how AI can assist research and development.
+
+Any future operating system implementation will live in a separate repository.
+
+See [AGENTS.md](AGENTS.md) for the project’s research and documentation guidance.
