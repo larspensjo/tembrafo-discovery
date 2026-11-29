@@ -21,8 +21,11 @@ Any future operating system implementation will live in a separate repository.
 
 ## Research notes
 
-- [Exokernel](exokernel.md) covers application-level resource management,
-  findings from the original prototypes, and questions for modern hardware.
+- Exokernel [research](research/exokernel/research.md) covers the original
+  prototypes. The [application note](research/exokernel/application.md) covers
+  candidate adaptations and open questions.
+- [Architectural synthesis](synthesis.md) tracks design questions and compares
+  candidates as research accumulates.
 
 The [research workflow](research-workflow.md) explains how findings lead to
 design decisions. [AGENTS.md](AGENTS.md) provides research and documentation
