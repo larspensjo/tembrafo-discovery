@@ -31,6 +31,8 @@ where work has begun. Use the [handoff](handoff.md) to choose the next session.
 | R20 | F2FS | When does grouping writes by lifetime reduce the cost of cleaning on a block SSD? | [SSD file-system findings](research/ssd-storage/research.md) |
 | R21 | NVMe Flexible Data Placement and Zoned Namespaces | How much does it help to communicate placement to the SSD, and what changes when the host must reclaim whole zones? | [FDP and ZNS comparisons](research/ssd-storage/research.md) |
 | R22 | TxFS | Which application updates benefit from one durable commit spanning multiple files? | [Transaction findings](research/ssd-storage/research.md#publishing-related-files-together) |
+| R23 | StarPU | When does choosing a task's CPU or GPU implementation pay for scheduling and moving its inputs and outputs? | [Placement studies](research/gpu/research.md#prior-work-on-placing-and-sharing-computation) |
+| R24 | PTask | What GPU work must an OS see and control to share a card fairly between applications? | [Dataflow and scheduling findings](research/gpu/research.md#prior-work-on-placing-and-sharing-computation) |
 
 The seed also suggests the *Seoul Report on Systems Research* as background
 reading. Its publication details and contents still need verification.
@@ -44,7 +46,7 @@ original proposals for I01–I15. [Seed §7](sources/OS-Research-Seed.md#7-candi
 | ID | Idea | Question to test |
 | --- | --- | --- |
 | I01 | Application-defined abstractions | When do default policies, application hints, and direct control produce different outcomes under the same resource budget? [Cache policy comparison](research/exokernel/application.md#proposed-experiments) |
-| I02 | Task-graph execution | How can a scheduler handle new dependencies, preemption, and deadlines across CPUs and accelerators? |
+| I02 | Task-graph execution | How can a scheduler handle new dependencies, preemption, and deadlines across CPUs and accelerators? [CPU/GPU task model and placement experiment](research/gpu/application.md#a-cpugpu-task-model) |
 | I03 | Asynchronous-first OS | What ordering, cancellation, and backpressure guarantees do shared command queues need? |
 | I04 | Zero-copy communication | When does transferring buffer ownership save enough copying to justify coordinating lifetimes and DMA? [Queue and buffer candidates](research/exokernel/application.md#candidates-for-modern-evaluation) |
 | I05 | Persistent objects | How would references, permissions, and schemas survive a crash or an upgrade? |
@@ -57,7 +59,7 @@ original proposals for I01–I15. [Seed §7](sources/OS-Research-Seed.md#7-candi
 | I12 | Compatibility as a library | Which semantics must be shared across clients to support existing software? [Library compatibility candidate](research/exokernel/application.md#candidates-for-modern-evaluation) |
 | I13 | Application-declared reclaimability | Can advance declarations avoid a reclaim callback? Once eligibility is known, do regeneration-cost estimates reduce stalls? [Owner's original proposal](sources/OS-Research-Seed.md#8-expanded-original-idea-application-declared-reclaimable-memory-i13) and [current candidate](research/exokernel/application.md#reclaimable-memory-and-regeneration-cost) |
 | I14 | AI-assisted specialization | How does assistance change the effort to implement, verify, and maintain a specialized policy? [Existing hypothesis](research/exokernel/application.md#levels-of-resource-control) |
-| I15 | Driver portability and reuse | Which approaches to driver reuse cover the target PC's devices, and at what isolation and maintenance cost? |
+| I15 | Driver portability and reuse | Which approaches to driver reuse cover the target PC's devices, and at what isolation and maintenance cost? [GeForce and Vulkan candidates](research/gpu/application.md#reusing-a-vulkan-implementation) |
 | I16 | Lifetime-aware SSD placement | Can an application's knowledge of which writes will expire together improve on placement inferred from update history? [Candidate and first experiment](research/ssd-storage/application.md#first-experiment) |
 
 [architectures]: sources/OS-Research-Seed.md#3-research-map-alternative-os-architectures

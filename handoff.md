@@ -17,6 +17,12 @@ The SSD storage investigation (R20–R22, I16) has a separate first experiment.
 Replay a build workload to see whether grouping files that will be deleted
 together reduces copying during cleaning. [Storage experiment](research/ssd-storage/application.md#first-experiment)
 
+The GPU investigation (R23–R24, I02, I15) identified an RTX 3070 Ti on the
+development PC. For a GPU session, use its stock Vulkan driver to test when an
+image filter should move to the GPU and how that affects a competing renderer.
+[Driver options](research/gpu/research.md#what-a-geforce-driver-needs-from-the-os) ·
+[Placement experiment](research/gpu/application.md#first-experiment)
+
 ## Recommended next steps
 
 1. **Run the cache-policy trace comparison (R01, I01).** Compare default LRU,

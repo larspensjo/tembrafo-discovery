@@ -82,6 +82,22 @@ its network interface.
 [Application candidates](research/exokernel/application.md#candidates-for-modern-evaluation) ·
 [Arrakis hardware conditions](research/exokernel/research.md#related-research-on-direct-io)
 
+## GPU ownership and task placement
+
+A runtime can use application knowledge of equivalent CPU and GPU functions
+and of where the next task will consume the data. That choice can be tested
+on the stock GeForce driver before Tembrafo chooses how to drive the card.
+There is a dependency in the other direction. If Tembrafo is to protect a
+renderer from a background compute job, both submission paths must reach a
+component able to account for work and enforce a limit. With a host-owned
+GPU, the host also controls submissions from outside Tembrafo. PTask's
+cooperative prototype illustrates the gap when a client can bypass the
+scheduler. Driver ownership and the placement of that enforcement point
+remain open. Measure frame time alongside compute latency to judge whether
+system-wide scheduling is worth pursuing.
+[Published CPU/GPU studies](research/gpu/research.md#prior-work-on-placing-and-sharing-computation) ·
+[Tembrafo placement experiment](research/gpu/application.md#first-experiment)
+
 ## Lower-priority Exokernel ideas
 
 - **Raw kernel layouts as a general application interface.** Xok exposed useful
