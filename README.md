@@ -1,6 +1,7 @@
-# Operating System Research
+# Tembrafo-discover
 
-This project explores how a modern operating system could manage resources and
+Tembrafo-discover is the research repository for **Tembrafo**, a proposed
+operating system. The project explores how Tembrafo could manage resources and
 expose hardware capabilities. It starts with individual concepts and research
 findings, then uses the evidence to develop an architecture and specification.
 
@@ -33,3 +34,10 @@ Any future operating system implementation will live in a separate repository.
 The [research workflow](research-workflow.md) explains how findings lead to
 design decisions. [AGENTS.md](AGENTS.md) provides research and documentation
 guidance.
+
+## Licensing
+
+Tembrafo’s original research notes and diagrams are licensed under CC BY 4.0.
+Original source code and code examples, including examples embedded in research
+notes, are licensed under the MIT License. Third-party material remains subject
+to its original terms. See the [license notice](LICENSE.md).
