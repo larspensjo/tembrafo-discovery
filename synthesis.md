@@ -29,6 +29,18 @@ would justify investigating more control.
 [Competing-reader measurements](research/exokernel/research.md#related-research-on-caching-and-reclamation) ·
 [Proposed experiments](research/exokernel/application.md#proposed-experiments)
 
+## What applications know about storage lifetime
+
+A compiler may read an intermediate file many times before deleting the
+whole build directory. That file can be worth keeping in RAM and also worth
+placing alongside other short-lived writes on SSD. Cache replacement (I01)
+predicts the next read. SSD placement (I16) predicts when space can be reused.
+Evaluate those hints independently. For placement, compare the application's
+knowledge of a build boundary with what the file system can infer from past
+updates. Both policies must preserve every live reference.
+[Evidence from F2FS and CacheLib](research/ssd-storage/research.md) ·
+[Proposed placement experiment](research/ssd-storage/application.md#first-experiment)
+
 ## Reclamation latency and regeneration cost
 
 **Carry forward discard eligibility. Test the value of cost hints separately.**

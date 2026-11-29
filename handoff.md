@@ -13,6 +13,10 @@ It tests a question that can be answered before choosing a kernel architecture:
 when does an application need to choose what to evict, and when is a reuse hint
 enough? [Evidence and rationale](synthesis.md#application-specific-policy-and-system-wide-resource-control)
 
+The SSD storage investigation (R20–R22, I16) has a separate first experiment.
+Replay a build workload to see whether grouping files that will be deleted
+together reduces copying during cleaning. [Storage experiment](research/ssd-storage/application.md#first-experiment)
+
 ## Recommended next steps
 
 1. **Run the cache-policy trace comparison (R01, I01).** Compare default LRU,

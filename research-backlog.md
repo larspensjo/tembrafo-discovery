@@ -28,6 +28,9 @@ where work has begun. Use the [handoff](handoff.md) to choose the next session.
 | R17 | Junction | Which Linux semantics account for most of the cost of running existing applications? | [Seed §6][scheduling] |
 | R18 | Linux sched_ext | How do scheduling constraints and fallback affect the policies a developer can safely try? | [Seed §6][scheduling] |
 | R19 | Flux (provisional) | Can the reported Linux library OS paper be identified, and what did it demonstrate? | [Seed §6][scheduling]. Verify the DOI, authors, venue, and claims against the publication. |
+| R20 | F2FS | When does grouping writes by lifetime reduce the cost of cleaning on a block SSD? | [SSD file-system findings](research/ssd-storage/research.md) |
+| R21 | NVMe Flexible Data Placement and Zoned Namespaces | How much does it help to communicate placement to the SSD, and what changes when the host must reclaim whole zones? | [FDP and ZNS comparisons](research/ssd-storage/research.md) |
+| R22 | TxFS | Which application updates benefit from one durable commit spanning multiple files? | [Transaction findings](research/ssd-storage/research.md#publishing-related-files-together) |
 
 The seed also suggests the *Seoul Report on Systems Research* as background
 reading. Its publication details and contents still need verification.
@@ -36,7 +39,7 @@ reading. Its publication details and contents still need verification.
 ## Project ideas
 
 Each question below can be investigated independently. The seed gives the
-original proposal for each ID. [Seed §7](sources/OS-Research-Seed.md#7-candidate-ideas-to-investigate-independently)
+original proposals for I01–I15. [Seed §7](sources/OS-Research-Seed.md#7-candidate-ideas-to-investigate-independently)
 
 | ID | Idea | Question to test |
 | --- | --- | --- |
@@ -55,6 +58,7 @@ original proposal for each ID. [Seed §7](sources/OS-Research-Seed.md#7-candidat
 | I13 | Application-declared reclaimability | Can advance declarations avoid a reclaim callback? Once eligibility is known, do regeneration-cost estimates reduce stalls? [Owner's original proposal](sources/OS-Research-Seed.md#8-expanded-original-idea-application-declared-reclaimable-memory-i13) and [current candidate](research/exokernel/application.md#reclaimable-memory-and-regeneration-cost) |
 | I14 | AI-assisted specialization | How does assistance change the effort to implement, verify, and maintain a specialized policy? [Existing hypothesis](research/exokernel/application.md#levels-of-resource-control) |
 | I15 | Driver portability and reuse | Which approaches to driver reuse cover the target PC's devices, and at what isolation and maintenance cost? |
+| I16 | Lifetime-aware SSD placement | Can an application's knowledge of which writes will expire together improve on placement inferred from update history? [Candidate and first experiment](research/ssd-storage/application.md#first-experiment) |
 
 [architectures]: sources/OS-Research-Seed.md#3-research-map-alternative-os-architectures
 [isolation]: sources/OS-Research-Seed.md#4-research-map-safety-isolation-and-evolvability
