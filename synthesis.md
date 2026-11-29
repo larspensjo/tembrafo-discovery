@@ -2,35 +2,100 @@
 
 ## Application-specific policy and system-wide resource control
 
-The Exokernel prototypes demonstrated application-level policies and exposed
-difficulties preserving shared invariants, reclaiming memory, and making
-system-wide decisions with limited visibility into resource use.
-[Exokernel research findings](research/exokernel/research.md#published-findings-and-limitations)
+**Prioritize cache replacement as the first test of selective application
+control.** The system can decide how much memory each client gets, while the
+client supplies information about reuse or chooses which of its own entries
+to release. A database scanning a table once may know that its index will be
+useful again sooner than the scanned pages. Cao et al. demonstrated this
+division of responsibility in an Ultrix file cache. It can be evaluated
+independently of the project's eventual kernel architecture.
+[File-cache evidence](research/exokernel/research.md#related-research-on-caching-and-reclamation)
 
-An open design question is how much policy to delegate to applications while
-preserving fairness and timely reclamation. Compare a default policy, a system
-policy informed by application hints, and direct application control for each
-resource. The historical file-cache experiments provide evidence that local
-replacement and global allocation can coexist for a specific workload and
-resource. The project's proposed comparison varies who makes eviction decisions
-under the same memory pressure and competing workloads.
-[Related research](research/exokernel/research.md#related-research-on-caching-and-reclamation) ·
+**Keep a default library policy in the comparison.** Xok could run conventional
+programs, and most operations in the C-FFS comparison performed similarly with
+the file system on either side of the kernel boundary. Engler also reports that
+missing default libraries led programmers to copy low-level code. Together these
+findings favor a usable default with optional specialization. They leave open
+where the default should run.
+[Exokernel findings and implementation experience](research/exokernel/research.md#published-findings-and-limitations)
+
+The first comparison should answer whether a reuse hint captures the benefit
+of choosing the eviction victim directly. Measure progress for the application
+and its neighbor. Cao's competing-reader result shows why a protected memory
+budget alone is insufficient to isolate performance on a shared disk. If hints
+match explicit eviction across the target workloads, favor hints for that
+interface. A reproducible gap with the same budget and workload knowledge
+would justify investigating more control.
+[Competing-reader measurements](research/exokernel/research.md#related-research-on-caching-and-reclamation) ·
 [Proposed experiments](research/exokernel/application.md#proposed-experiments)
 
 ## Reclamation latency and regeneration cost
 
-Discardable memory combines a declaration about the data with a system decision
-about when to reclaim it. A regeneration estimate describes what the application
-may pay if it needs the data again. Reclaim latency also depends on live access
-and mapping teardown. Evaluate these costs separately to see whether decisions
-that release memory quickly cause repeated regeneration or latency elsewhere.
+**Carry forward discard eligibility. Test the value of cost hints separately.**
+Fuchsia demonstrates that a client can mark idle data as discardable and learn
+on reacquisition that it must rebuild the contents. The project could adapt
+Exokernel's visible revocation by letting a client identify disposable data
+in advance. The system could then reclaim eligible memory even while the client
+is unscheduled. The unresolved case is pressure while clients hold access guards.
+Compare limits on pinned memory and a forced recovery path when a client stops
+making progress.
+
+A regeneration estimate predicts the cost of a future cache miss. Reclaim
+latency includes the cost of ending access and tearing down mappings. Give
+cost estimates more influence only if they reduce application stalls over
+eligibility plus recency, including when estimates age or a competitor also
+needs memory. Repeated rebuilding and the time until pages can be reassigned
+are separate outcomes to measure.
 [Reclaimable-memory candidate](research/exokernel/application.md#reclaimable-memory-and-regeneration-cost) ·
 [Prior work on reclamation](research/exokernel/research.md#related-research-on-caching-and-reclamation)
 
 ## Resource validity under revocation
 
-One candidate combination is application-managed device queues with Rust
-interfaces that express buffer lifetimes. Whether the two fit together depends
-on how the system accounts for queue resources and establishes that device
-operations have stopped before buffers are reclaimed.
-[Exokernel application candidates](research/exokernel/application.md#candidates-for-modern-evaluation)
+**Carry forward secure bindings for repeated operations on an allocated
+resource.** Establish who may access a buffer or queue at setup, enforce that
+scope on each use, and define when the resource can safely be reassigned. This
+division could fit a busy network queue. Arrakis's echo benchmark also shows
+where the benefit can disappear as application processing takes more of the
+request time. Compare a protected direct queue with a managed, batched path
+under the same load, including setup, contention, and teardown.
+[Exokernel protection mechanisms](research/exokernel/research.md#problem-and-mechanism) ·
+[Arrakis workload comparison](research/exokernel/research.md#related-research-on-direct-io)
+
+Rust handles are a candidate for expressing when a client may submit work.
+Safe reuse also requires evidence that outstanding device operations have
+finished or been cancelled and that the old client can no longer submit work.
+Treat direct storage queues as a separate question. The Arrakis storage
+prototype had different hardware protection and queueing capabilities from
+its network interface.
+[Application candidates](research/exokernel/application.md#candidates-for-modern-evaluation) ·
+[Arrakis hardware conditions](research/exokernel/research.md#related-research-on-direct-io)
+
+## Lower-priority Exokernel ideas
+
+- **Raw kernel layouts as a general application interface.** Xok exposed useful
+  state this way, at the cost of coupling clients to internal representations.
+  Try a narrow interface for the information a policy needs, such as memory
+  pressure or discard status. Revisit direct exposure if retrieving a specific
+  observation is a measured bottleneck.
+  [Xok implementation experience](research/exokernel/research.md#published-findings-and-limitations)
+- **Writable global tables shared by independent libraries.** A conventional
+  interface can still require protection across processes. ExOS approximated
+  the cost of protecting some table updates by inserting system calls. For a
+  shared cache registry, consider a trusted owner that validates updates while
+  clients choose local policy. Revisit shared writes only with a way to enforce
+  the same cross-client invariants and a measured benefit.
+  [ExOS shared-state limitations](research/exokernel/research.md#published-findings-and-limitations)
+- **Per-application paging machinery and downloaded interrupt handlers as
+  defaults.** Aegis had to keep translation handlers runnable during faults.
+  On Xok the hardware handled page-table walks, and the authors questioned the
+  savings from downloading interrupt handlers on that platform. Revisit either
+  mechanism for a workload whose fault handling or event delivery dominates
+  end-to-end time and whose recovery behavior can be tested.
+  [Aegis and Xok experience](research/exokernel/research.md#published-findings-and-limitations)
+- **Choosing a whole kernel architecture from peak speedups.** Cheetah combined
+  specialized networking and file layout, and its benchmark omitted XN disk
+  protection. The C-FFS and competing-reader comparisons give better guidance
+  about individual policy choices. Defer an architecture choice until candidates
+  can be compared with equivalent protection and ordinary as well as specialized
+  workloads.
+  [Benchmark conditions](research/exokernel/research.md#published-findings-and-limitations)

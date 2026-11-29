@@ -47,7 +47,16 @@ kernel enforces access rules for blocks.
   server, with specialized file-system and TCP code, achieved up to 8× the
   throughput of the fastest Unix HTTP server in the comparison. That result
   combined several optimizations and depended on workload and document size.
+  The authors measured Cheetah before integrating XN into those experiments,
+  so the 8× comparison leaves the cost of XN's disk protection open.
   [Kaashoek et al. (1997), §§6–7][kaashoek97]
+- **Holding the file-system design constant.** In the 11-operation software
+  installation workload, Xok/ExOS took 41 s, OpenBSD with C-FFS took 51 s,
+  and stock OpenBSD took 60 s. With C-FFS on both systems, eight operations
+  performed comparably. The authors left the differences on the other three
+  unexplained. In a separate comparison, `fork` took under 1 ms on OpenBSD
+  and 6 ms on ExOS, where processes could not share page tables.
+  [Kaashoek et al. (1997), §§6.1–6.2][kaashoek97]
 - **Xok/ExOS under contention.** On the same hardware, Xok/ExOS and FreeBSD
   took roughly comparable time to complete a mix of CPU- and I/O-intensive
   jobs selected for similar performance in isolation. Xok/ExOS completed a
@@ -62,6 +71,13 @@ kernel enforces access rules for blocks.
   self-paging libOSes, and making system-wide decisions with limited information
   about how applications use their resources.
   [Kaashoek et al. (1997), §§6.3 and 9.2][kaashoek97]
+- **Costs of exposing implementation details.** The authors found direct access
+  to kernel data structures useful for observing state, but changing a layout
+  could require libOS changes. Aegis's user-level page tables also complicated
+  progress when an address translation was needed to run a handler. Xok's x86
+  hardware handled page-table walks. The team questioned the value of downloading
+  interrupt handlers solely to save a kernel crossing on that hardware.
+  [Kaashoek et al. (1997), §§9.1–9.3][kaashoek97]
 
 Engler's thesis describes regenerating data as one option for an application
 pager on Xok. It also reports that the team repeatedly introduced extensible
@@ -75,8 +91,13 @@ modify low-level code. [Engler (1999), §§3.1 and 6.3.3][engler99pdf]
   own replacement policies. On a DEC 5000/240 with SCSI disks, selected
   single-application workloads saw up to about 80% fewer block I/Os and 45%
   shorter elapsed time. The gains depended on the workload and cache size. The
-  authors also tested mixtures of two to four concurrent applications.
-  [Cao et al. (1994), §5][cao94]
+  authors also tested mixtures of two to four concurrent applications. In a
+  separate two-reader test with a 6.4 MB cache, switching the background reader
+  from least- to most-recently-used eviction increased the other reader's time
+  from 53 to 75 s despite almost identical block I/O counts (1,172 and 1,170).
+  The authors identify contention for the disk as one way a poor local policy
+  can affect its neighbor even when the cache allocator protects its share.
+  [Cao et al. (1994), §§5–6 and Table 1, Read390][cao94]
 - **Application-assisted memory management (2003).** Iyer's thesis proposal
   used a kernel memory-pressure metric to help applications decide whether to
   retain data or discard and later regenerate it. In a prototype Mozilla
@@ -95,6 +116,18 @@ modify low-level code. [Engler (1999), §§3.1 and 6.3.3][engler99pdf]
   tests ran mostly on one core of a dual-socket Xeon Platinum 8358 server. The
   timing model was empirical, and controller and allocator cleanup were outside
   the measured path. [Brumm, §§5–6][brumm26]
+
+## Related research on direct I/O
+
+Arrakis tested how much of a workload had to be in the network stack for direct
+I/O to pay off. On Xeon E5-2430 machines with Intel 82599-based 10 GbE, clients
+sent 1 KB UDP packets to a saturated echo server. With zero added application
+work, the POSIX and native Arrakis interfaces delivered 2.3× and 3.9× the
+throughput of tuned Linux 3.8, respectively. At 64 µs of added work per packet,
+the advantage disappeared. This comparison varied application work on the same
+network path. The storage prototype used an RS3 controller with one hardware
+queue and emulated parts of the proposed storage interface.
+[Peter et al. (OSDI 2014), §§2–4.1][arrakis14]
 
 ## Original Exokernel sources
 
@@ -115,3 +148,4 @@ modify low-level code. [Engler (1999), §§3.1 and 6.3.3][engler99pdf]
 [iyer03]: https://citeseerx.ist.psu.edu/document?doi=c3b57e1b78cd8437fd2649290de84efcc0fa628a&repid=rep1&type=pdf
 [fuchsia-discard]: https://fuchsia.dev/fuchsia-src/concepts/memory/memory_reclamation#discardable-vmos
 [brumm26]: https://drops.dagstuhl.de/storage/00lipics/lipics-vol375-ecrts2026/html/LIPIcs.ECRTS.2026.15/LIPIcs.ECRTS.2026.15.html
+[arrakis14]: https://www.usenix.org/system/files/conference/osdi14/osdi14-paper-peter_simon.pdf

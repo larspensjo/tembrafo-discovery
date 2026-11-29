@@ -13,8 +13,9 @@ with evidence so far from [published prototypes](research.md#published-findings-
 - **Device queues.** Evaluate whether assigning selected NIC or NVMe queues to
   applications, with IOMMU-backed DMA isolation, gives useful control over
   batching and buffer reuse. Check queue availability, resource accounting, and
-  the ability to stop outstanding operations and reclaim buffers. Arrakis is a
-  related research lead for hardware-assisted I/O.
+  the ability to stop outstanding operations and reclaim buffers. Arrakis's UDP
+  results make the fraction of time spent on I/O a useful selection criterion.
+  [Direct I/O evidence](research.md#related-research-on-direct-io)
 - **Rust interfaces.** Explore whether ownership and explicit state transitions
   can help express buffer lifetimes and the order in which I/O resources are
   released. For revocable memory, distinguish ownership of a handle from current
@@ -80,8 +81,12 @@ discard-and-rebuild cycles affect fairness and progress.
 
 - **Policy comparison.** Compare default eviction, manager-directed eviction
   with application hints, and application-selected eviction on the same cache
-  traces and budgets. Repeat under a shrinking budget and with a competing
-  workload. Measure hit rate, throughput, tail latency, and per-workload impact.
+  traces and budgets. Use a one-pass scan competing with a repeatedly accessed
+  working set. Give the hint-based and explicit policies the same knowledge of
+  the scan. Include a workload whose reuse fits the default policy and a run
+  with stale hints. A trace replay can establish miss counts and bytes fetched.
+  A timed run with a shared backing device can show what those misses cost each
+  client in throughput and tail latency. Repeat under a shrinking budget.
 - **Value of cost estimates.** Hold discard eligibility and the memory budget
   constant. Compare recency-based eviction with a cost-aware policy on data with
   different reconstruction costs. Vary the accuracy of the hints. Measure reclaim
