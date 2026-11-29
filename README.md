@@ -19,4 +19,9 @@ also explores how AI can assist research and development.
 
 Any future operating system implementation will live in a separate repository.
 
+## Research notes
+
+- [Exokernel](exokernel.md) covers application-level resource management,
+  findings from the original prototypes, and questions for modern hardware.
+
 See [AGENTS.md](AGENTS.md) for the project’s research and documentation guidance.
