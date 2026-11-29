@@ -4,6 +4,9 @@ Keep this repository focused on research and architectural discovery. Use small,
 isolated experiments to answer specific research questions. Keep OS implementation
 in a separate repository.
 
+When asked to continue from the last session, start with [handoff.md](handoff.md).
+For a named topic, use the [research backlog](research-backlog.md) to find prior work.
+
 ## Exploration
 
 - Evaluate concepts on their own merits before combining them. Treat conventional

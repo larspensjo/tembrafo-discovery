@@ -21,6 +21,9 @@ Any future operating system implementation will live in a separate repository.
 
 ## Research notes
 
+- Start with the [research handoff](handoff.md) for the next experiment or
+  literature investigation. The [research backlog](research-backlog.md) indexes
+  the questions from the [original seed](sources/OS-Research-Seed.md).
 - Exokernel [research](research/exokernel/research.md) covers the original
   prototypes. The [application note](research/exokernel/application.md) covers
   candidate adaptations and open questions.
