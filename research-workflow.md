@@ -42,11 +42,12 @@ combinations, then check whether their assumptions, invariants, and resource
 demands are compatible. Record conflicts, alternatives, and questions that
 could change the comparison.
 
-When recording a decision, state what was accepted, deferred, or rejected.
-Explain which alternatives were considered and why the available evidence
-supports the outcome. Link back to the relevant findings, candidate notes, or
-experiment results. Record what new evidence or changed assumptions would
-justify revisiting the decision. Update the record when a decision is superseded.
+When a choice is settled, keep the argument in the synthesis: the
+alternatives considered and why the evidence supports the outcome, with links
+to findings, candidate notes or experiment results. Record the outcome in the
+[decision log](decision-log.md), following its template. The entry states
+what was accepted, deferred or rejected and what would justify revisiting it.
+Supersede an entry with a new one. Never edit an existing entry.
 
 ## Specification
 
@@ -73,6 +74,7 @@ Link the application note to the findings that motivate its candidates. See the
 [application note](research/exokernel/application.md) for an example.
 
 Use the root [synthesis note](synthesis.md) for cross-topic findings, open
-architectural questions, and design decisions. Give the specification
+architectural questions, and the reasoning behind decisions. Record settled
+outcomes in the [decision log](decision-log.md). Give the specification
 deliverables their own files as they become substantial enough to use
 independently.

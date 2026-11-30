@@ -1,24 +1,13 @@
 # Architectural synthesis
 
-## Decision log
+## Decisions
 
-No accepted architecture decisions yet. All design recommendations below,
-including their research priorities, have **proposed** status. Record the
-owner, date, evidence and revisit condition for each accepted decision.
-
-**Owner working assumptions, 2026-11-30.** Target an interactive workstation.
-Prioritize foreground latency under background load and report background
-progress. Reference workloads include rendering frames during GPU compute
-and reading assets or saving files during a build. Treat applications as
-potentially hostile, drivers as potentially faulty, and the kernel and device
-firmware as provisionally trusted. Start with native programs and source-level
-APIs. Defer foreign binaries. Start experiments on Windows and in a VM, with
-bare-metal Linux tests deferred.
-
-Server throughput as a primary goal, multi-user workloads and laptop battery
-life are explicit non-goals for this evaluation phase (owner, 2026-11-30).
-Background throughput still matters as a check that foreground latency was
-improved without starving other work.
+The [decision log](decision-log.md) records settled commitments. So far these
+are the owner's working assumptions about workload, threat model, compatibility
+scope and non-goals. There are no accepted architecture decisions yet. All design
+recommendations below, including their research priorities, have **proposed**
+status. This note holds the evidence and the comparisons, and the log links to
+them.
 
 ## Open architectural questions
 

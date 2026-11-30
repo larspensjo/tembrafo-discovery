@@ -29,7 +29,8 @@ Any future operating system implementation will live in a separate repository.
   prototypes. The [application note](research/exokernel/application.md) covers
   candidate adaptations and open questions.
 - [Architectural synthesis](synthesis.md) tracks design questions and compares
-  candidates as research accumulates.
+  candidates as research accumulates. The [decision log](decision-log.md)
+  records settled commitments.
 
 The [research workflow](research-workflow.md) explains how findings lead to
 design decisions. [AGENTS.md](AGENTS.md) provides research and documentation

@@ -7,7 +7,7 @@ candidates, measurements, and decisions belong.
 
 ## Where things stand
 
-The [decision log](synthesis.md#decision-log) records the workstation scenario,
+The [decision log](decision-log.md) records the workstation scenario,
 threat model and compatibility scope. See the [lab inventory](environment.md)
 before interpreting guest results as physical-device measurements.
 

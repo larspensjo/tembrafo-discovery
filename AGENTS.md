@@ -25,6 +25,12 @@ For a named topic, use the [research backlog](research-backlog.md) to find prior
 
 - Look for recurring principles, promising combinations, and conflicts. Check
   whether the assumptions and invariants of candidate concepts are compatible.
+- [decision-log.md](decision-log.md) is append-only and holds settled
+  commitments: owner working assumptions and accepted decisions. An entry
+  states the commitment, its limits, one line of why and a revisit condition,
+  and links to its evidence instead of restating it. A committed entry is
+  never edited. A new entry supersedes it and names it. Plans, research-scope
+  choices for a single session, and candidates stay out.
 - Record the evidence and trade-offs behind accepted design decisions. Trace
   design principles, requirements, high-level design choices, and roadmap
   milestones back to the findings that support them.
