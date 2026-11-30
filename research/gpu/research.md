@@ -66,6 +66,27 @@ vulkaninfo | Select-String -Pattern 'queueCount|queueFlags'
 
 ## How much driver does one operation need?
 
+| Capability | Host responsibility and open evidence |
+| --- | --- |
+| Discovery and boot console | Enumerate PCI, then preserve the firmware framebuffer mapping for CPU drawing. |
+| One native dispatch | Initialize the device and firmware, map command and data buffers, control DMA and observe completion. A trusted single client can poll. Cross-client protection adds address-space and device-access constraints. |
+| Standard Vulkan | Provide an ICD, shader compilation, synchronization and resource lifetime handling. The [reproduced Windows dispatch](../../experiments/vulkan-dispatch/README.md) exercises one operation. |
+| Several clients | Isolate GPU mappings, account for work and establish which submissions the scheduler can delay or preempt. Compare foreground frame time during long and short background dispatches. Determine the hardware preemption granularity and the controls exposed by each driver. |
+| Desktop presentation | Own modesetting, scanout buffers, compositor and window-system integration. Test mode changes separately from rendering. |
+| Recovery and power | Bound reset scope, establish when DMA has stopped, and restore service to unaffected clients. Identify who controls clocks and power states. |
+
+For each candidate, inventory privileged host operations, firmware trust and
+release coupling. A driver VM places the physical driver and its OS behind a
+protocol, while the hypervisor still owns device assignment and DMA isolation.
+LeVasseur et al. demonstrated this reuse pattern with existing drivers.
+[OSDI 2004 paper](https://www.usenix.org/legacy/event/osdi04/tech/full_papers/levasseur/levasseur.pdf)
+
+The 60.7 MiB below is specific to tinygrad's firmware path. Nouveau developers
+document an older firmware path for Turing and Ampere and report generally
+running conformance tests on GSP. Support and performance for NVK on this
+particular card with the older firmware remain open. A universal GSP size
+floor would require stronger evidence. [Nouveau developer's change rationale](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg555697.html)
+
 **Device discovery and boot graphics.** Tembrafo could read the PCI vendor and
 device IDs with its PCI support. If UEFI exposes a linear framebuffer on this
 card, the bootloader can pass its address, dimensions, stride and pixel format
@@ -88,7 +109,7 @@ Sizes are logical file lengths on disk.
 | Active display-driver package directory, sum of 221 files | 2.87 GiB |
 | Active kernel driver, `nvlddmkm.sys` | 97.5 MiB |
 | Package DLLs present in the process, `nvoglv64.dll`, `nvgpucomp64.dll`, `nvrtum64.dll` | 40.5 + 110.5 + 44.4 MiB |
-| Kernel file plus those three DLLs | **293.0 MiB** |
+| Kernel file plus those three DLLs | 293.0 MiB |
 
 The driver service's `ImagePath` identified the active package directory.
 The process also mapped `vulkan-1.dll` (1.6 MiB) and `nvspcap64.dll`
@@ -101,7 +122,7 @@ usage require separate measurements.
 **A smaller native compute implementation.** tinygrad v0.14.0 has a direct
 PCI backend for NVIDIA compute. Its compute backend (`ops_nv.py`, 848 physical
 lines), device setup (`nvdev.py`, 163) and hardware/firmware interface
-(`ip.py`, 661) total **1,672 lines, 106,837 source bytes**. This count includes
+(`ip.py`, 661) total 1,672 lines, 106,837 source bytes. This count includes
 blank lines and comments and covers those three files only. The backend uses
 shared PCI and memory-management code, generated hardware definitions,
 compiler or precompiled program support, and a Python runtime. It supplies
@@ -114,10 +135,26 @@ isolation would add separate requirements for Tembrafo.
 
 That release selects three NVIDIA 570.144 firmware files for the GA10x Ampere
 path. In the 20251125 Linux firmware archive, the GSP file is 63,571,696 bytes
-and the two boot files are 61,304 and 24,684 bytes, totaling **60.7 MiB
-uncompressed**. The main file's SHA-256 matched the digest in tinygrad. Its
+and the two boot files are 61,304 and 24,684 bytes, totaling 60.7 MiB
+uncompressed. The main file's SHA-256 matched the digest in tinygrad. Its
 ELF `.fwimage` section alone is 63,541,248 bytes (60.6 MiB). These figures
 describe this firmware revision and backend. The local GPU test above used
 Windows Vulkan. The direct PCI backend was inspected from source.
 [Versioned firmware files](https://gitlab.com/kernel-firmware/linux-firmware/-/tree/20251125/nvidia/ga102/gsp) ·
 [NVIDIA firmware provenance](https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware/+/refs/tags/20251125/WHENCE)
+
+To reproduce the source counts and archive sizes in PowerShell, run the first
+loop in a tinygrad v0.14.0 checkout with LF line endings. The second loop
+queries the versioned archive metadata and requires network access.
+
+```powershell
+foreach ($file in 'runtime/ops_nv.py','runtime/support/nv/nvdev.py','runtime/support/nv/ip.py') {
+    $source = Get-Item "tinygrad/$file"
+    [pscustomobject]@{ File=$file; Lines=[IO.File]::ReadAllLines($source.FullName).Count; Bytes=$source.Length }
+}
+foreach ($image in 'gsp','booter_load','bootloader') {
+    $url = "https://gitlab.com/api/v4/projects/kernel-firmware%2Flinux-firmware/repository/files/nvidia%2Fga102%2Fgsp%2F$image-570.144.bin?ref=20251125"
+    $headers = (Invoke-WebRequest -Method Head -Uri $url).Headers
+    [pscustomobject]@{ Image=$image; Bytes=$headers['X-Gitlab-Size']; SHA256=$headers['X-Gitlab-Content-Sha256'] }
+}
+```

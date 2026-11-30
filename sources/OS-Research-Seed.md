@@ -2,6 +2,8 @@
 
 > Status: initial exploration. This document is a starting point for iterative research, not a specification, architecture, or implementation plan.
 
+> Historical seed. Current guidance, priorities and status live in [AGENTS.md](../AGENTS.md), the [backlog](../research-backlog.md) and the [handoff](../handoff.md).
+
 ## 1. Purpose and context
 
 Explore how an efficient, flexible modern operating system could be designed from first principles. The eventual objective is to derive requirements, a high-level design, and an implementation roadmap from accumulated research and experiments. Implementation will likely take place in a separate repository.

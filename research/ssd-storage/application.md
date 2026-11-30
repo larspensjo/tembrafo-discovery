@@ -29,6 +29,8 @@ files or snapshots, even after its predicted lifetime has passed.
    Add a workload with uniform lifetimes and one with misleading hints. Record
    live bytes copied during cleaning per application byte written, free space
    tied up in partially filled segments, and foreground cleaning events.
+   Repeat with a captured build lifecycle including writes and deletions. Use only
+   lifetime information available to the tool at write time.
 3. If hints save copying beyond what history predicts, test whether that
    affects users. Compare with ext4 and F2FS on an expendable test volume.
    Time foreground reads and durable saves during a background build. Match

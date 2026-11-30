@@ -58,6 +58,14 @@ implementation.
 
 ## Where to record the work
 
+Place code and reproduction instructions in `experiments/<name>/`. Record
+the question, backlog IDs, hardware, software, date, command, results and
+limitations. For I14, record observed authoring and verification time when
+available, review defects and any unsafe Rust. Mark missing observations as
+unknown. A single assisted run cannot establish time saved. Identify who
+verified consequential claims and against which sources. Include subsequent
+adoption and maintenance experience when documented.
+
 Keep topic notes under `research/<topic>/`. Use `research.md` for published
 findings and `application.md` for project-specific candidates and open questions.
 Link the application note to the findings that motivate its candidates. See the

@@ -1,4 +1,50 @@
-# Architectural Synthesis
+# Architectural synthesis
+
+## Decision log
+
+No accepted architecture decisions yet. All design recommendations below,
+including their research priorities, have **proposed** status. Record the
+owner, date, evidence and revisit condition for each accepted decision.
+
+**Owner working assumptions, 2026-11-30.** Target an interactive workstation.
+Prioritize foreground latency under background load and report background
+progress. Reference workloads include rendering frames during GPU compute
+and reading assets or saving files during a build. Treat applications as
+potentially hostile, drivers as potentially faulty, and the kernel and device
+firmware as provisionally trusted. Start with native programs and source-level
+APIs. Defer foreign binaries. Start experiments on Windows and in a VM, with
+bare-metal Linux tests deferred.
+
+Server throughput as a primary goal, multi-user workloads and laptop battery
+life are explicit non-goals for this evaluation phase (owner, 2026-11-30).
+Background throughput still matters as a check that foreground latency was
+improved without starving other work.
+
+## Open architectural questions
+
+| Question | Evidence needed |
+| --- | --- |
+| Which components need language isolation, hardware isolation or both? | R05–R10. Bound hostile apps and recover outstanding resources after driver failure. |
+| Who owns physical devices? | I15. Compare guest, driver VM and native approaches on DMA containment, reset and porting effort. |
+| Which compatibility belongs in a library or VM? | I12, R17, R19. Identify a workload that requires foreign OS semantics. |
+| When should calls give way to shared queues? | I03, R16. Compare batching, cancellation and latency under load. |
+| How should programs name durable data? | I05, R11, R22. Compare paths and persistent references across crash and upgrade. |
+| Where should policy execute? | R01, R15, R18. Compare a library, service and kernel under equal budgets and stalled clients. |
+
+Prioritize isolation and device ownership because both constrain hardware
+sharing. Move a choice into specification when evidence supports it or the
+owner records a working assumption and a test for revisiting it.
+[Research backlog](research-backlog.md)
+
+## Application knowledge and shared budgets
+
+**Proposed principle.** Applications can disclose reuse, discard eligibility,
+write lifetime or eligible processors while the system arbitrates resources.
+Compare defaults, increasingly expressive hints and explicit control. Hold
+application knowledge and budgets fixed. Measure the value of each extra hint,
+the cost of stale or inflated hints, foreground stalls and neighboring progress.
+Account for who pays to copy or rebuild data. Use captured workloads alongside
+constructed traces. [Levels of control](research/exokernel/application.md#levels-of-resource-control)
 
 ## Application-specific policy and system-wide resource control
 
@@ -28,6 +74,12 @@ interface. A reproducible gap with the same budget and workload knowledge
 would justify investigating more control.
 [Competing-reader measurements](research/exokernel/research.md#related-research-on-caching-and-reclamation) ·
 [Proposed experiments](research/exokernel/application.md#proposed-experiments)
+
+In the first replay a one-pass hint yielded 67 misses when every page had to
+enter the cache and 36 when the caller could bypass admission. A manager could
+implement bypass from the same bit. Test that policy before interpreting the
+gap as evidence for application-controlled eviction. Shared-device timing
+remains open. [Replay results](experiments/cache-replay/README.md)
 
 ## What applications know about storage lifetime
 
@@ -81,6 +133,11 @@ prototype had different hardware protection and queueing capabilities from
 its network interface.
 [Application candidates](research/exokernel/application.md#candidates-for-modern-evaluation) ·
 [Arrakis hardware conditions](research/exokernel/research.md#related-research-on-direct-io)
+
+The [Rust revocation model](experiments/revocation/README.md) rejects a live
+CPU borrow across discard and a completion token consumed twice. The model
+still needs a trusted runtime event before recycling a device buffer. Driver
+reset must supply corresponding evidence when completion is lost.
 
 ## GPU ownership and task placement
 

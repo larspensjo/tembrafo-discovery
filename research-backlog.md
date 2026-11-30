@@ -27,15 +27,14 @@ where work has begun. Use the [handoff](handoff.md) to choose the next session.
 | R16 | Demikernel | What buffer ownership, completion, and cancellation semantics can different I/O backends support efficiently? | [Seed §6][scheduling] |
 | R17 | Junction | Which Linux semantics account for most of the cost of running existing applications? | [Seed §6][scheduling] |
 | R18 | Linux sched_ext | How do scheduling constraints and fallback affect the policies a developer can safely try? | [Seed §6][scheduling] |
-| R19 | Flux (provisional) | Can the reported Linux library OS paper be identified, and what did it demonstrate? | [Seed §6][scheduling]. Verify the DOI, authors, venue, and claims against the publication. |
+| R19 | Flux | Which Linux semantics can a libOS retain while reducing runtime overhead? | Tian et al. report near-Junction Memcached throughput under a 100 µs p99 target after changing scheduling, interrupt delivery and syscall paths. [SOSP 2026, pp. 499–515](https://doi.org/10.1145/3830418.3843881) |
 | R20 | F2FS | When does grouping writes by lifetime reduce the cost of cleaning on a block SSD? | [SSD file-system findings](research/ssd-storage/research.md) |
 | R21 | NVMe Flexible Data Placement and Zoned Namespaces | How much does it help to communicate placement to the SSD, and what changes when the host must reclaim whole zones? | [FDP and ZNS comparisons](research/ssd-storage/research.md) |
 | R22 | TxFS | Which application updates benefit from one durable commit spanning multiple files? | [Transaction findings](research/ssd-storage/research.md#publishing-related-files-together) |
 | R23 | StarPU | When does choosing a task's CPU or GPU implementation pay for scheduling and moving its inputs and outputs? | [Placement studies](research/gpu/research.md#prior-work-on-placing-and-sharing-computation) |
 | R24 | PTask | What GPU work must an OS see and control to share a card fairly between applications? | [Dataflow and scheduling findings](research/gpu/research.md#prior-work-on-placing-and-sharing-computation) |
 
-The seed also suggests the *Seoul Report on Systems Research* as background
-reading. Its publication details and contents still need verification.
+The *Seoul Report on Systems Research* summarizes the October 2025 SIGOPS workshop. It provides community perspectives on hardware specialization, AI and infrastructure. [SIGOPS report](https://www.sigops.org/2026/the-seoul-report-on-systems-research/)
 [Seed §11](sources/OS-Research-Seed.md#11-suggested-reading-and-iteration-order)
 
 ## Project ideas

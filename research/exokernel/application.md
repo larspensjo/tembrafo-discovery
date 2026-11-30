@@ -5,8 +5,7 @@ more control over resources. The follow-up discussion proposed studying the
 concept on its own, exploring modern adaptations and original ideas, and then
 comparing promising combinations. Exokernel remains an architecture candidate,
 with evidence so far from [published prototypes](research.md#published-findings-and-limitations).
-[Research ideas for operating systems](chatgpt-conversation://6b0b388d-97c8-83eb-9937-a9526b072431) ·
-[Exokernel sammanfattning](chatgpt-conversation://6b0c188a-3f08-83eb-877a-45c1902f3c33)
+[Original research seed](../../sources/OS-Research-Seed.md#research-method)
 
 ## Candidates for modern evaluation
 
@@ -78,6 +77,12 @@ discard-and-rebuild cycles affect fairness and progress.
   add to the normal path?
 
 ## Proposed experiments
+
+The [initial replay](../../experiments/cache-replay/README.md) varies admission
+with a one-bit hint. Next vary the hint vocabulary and test a recorded build
+with application hints available at access time. The [Rust model](../../experiments/revocation/README.md)
+checks which revocation errors are caught by the compiler and which depend
+on device completion.
 
 - **Policy comparison.** Compare default eviction, manager-directed eviction
   with application hints, and application-selected eviction on the same cache

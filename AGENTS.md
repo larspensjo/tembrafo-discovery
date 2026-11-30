@@ -18,6 +18,8 @@ For a named topic, use the [research backlog](research-backlog.md) to find prior
 - Where relevant, examine how modern hardware, Rust, and current development
   techniques could change those trade-offs. Treat claims about the effect of
   AI-assisted development on implementation and verification effort as hypotheses.
+- Where sources document later adoption or maintenance, record that outcome
+  and the conditions that helped or limited deployment.
 
 ## Synthesis and specification
 
@@ -28,6 +30,10 @@ For a named topic, use the [research backlog](research-backlog.md) to find prior
   milestones back to the findings that support them.
 
 ## Research notes
+
+- Keep runnable work in `experiments/<name>/`. Include a README with the
+  question, backlog ID, hardware, software, command, dated results and limits.
+  Link the result from its topic note. Repository MIT terms cover original code.
 
 - Cite original sources where available. Distinguish published findings and local
   measurements from proposed adaptations, original ideas, and hypotheses.

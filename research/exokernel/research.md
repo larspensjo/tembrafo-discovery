@@ -52,7 +52,7 @@ kernel enforces access rules for blocks.
   [Kaashoek et al. (1997), §§6–7][kaashoek97]
 - **Holding the file-system design constant.** In the 11-operation software
   installation workload, Xok/ExOS took 41 s, OpenBSD with C-FFS took 51 s,
-  and stock OpenBSD took 60 s. With C-FFS on both systems, eight operations
+  and the reported 19 s gap implies 60 s for stock OpenBSD. With C-FFS on both systems, eight operations
   performed comparably. The authors left the differences on the other three
   unexplained. In a separate comparison, `fork` took under 1 ms on OpenBSD
   and 6 ms on ExOS, where processes could not share page tables.
@@ -110,12 +110,12 @@ modify low-level code. [Engler (1999), §§3.1 and 6.3.3][engler99pdf]
   of unlocked objects. A subsequent lock reports whether discard occurred,
   giving the application a chance to regenerate the contents before reuse.
   [Fuchsia memory reclamation documentation][fuchsia-discard]
-- **Predictable memory reclamation (2026).** Brumm accounts for estimated
+- **Predictable memory reclamation (2026).** BRUMM accounts for estimated
   mapping teardown time in L4Re. Estimates based on mean component latencies
   exceeded observed teardown times in the reported mapping benchmarks. The
   tests ran mostly on one core of a dual-socket Xeon Platinum 8358 server. The
   timing model was empirical, and controller and allocator cleanup were outside
-  the measured path. [Brumm, §§5–6][brumm26]
+  the measured path. [Viktor Reusch, Michael Roitzsch and Horst Schirmeier, *BRUMM: A Case for Predictable Memory Reclamation*, ECRTS 2026, §§5–6][brumm26]
 
 ## Related research on direct I/O
 

@@ -7,11 +7,14 @@ candidates, measurements, and decisions belong.
 
 ## Where things stand
 
-The Exokernel notes cover the published prototypes and related work on caching,
-reclamation, and direct I/O. The first local cache experiment is still open.
-It tests a question that can be answered before choosing a kernel architecture:
-when does an application need to choose what to evict, and when is a reuse hint
-enough? [Evidence and rationale](synthesis.md#application-specific-policy-and-system-wide-resource-control)
+The [decision log](synthesis.md#decision-log) records the workstation scenario,
+threat model and compatibility scope. See the [lab inventory](environment.md)
+before interpreting guest results as physical-device measurements.
+
+The [cache replay](experiments/cache-replay/README.md) and [Rust revocation
+model](experiments/revocation/README.md) have run. The replay isolates an
+admission-policy difference. The Rust compiler catches two CPU-side mistakes,
+while safe device-buffer reuse still depends on runtime completion.
 
 The SSD storage investigation (R20–R22, I16) has a separate first experiment.
 Replay a build workload to see whether grouping files that will be deleted
@@ -25,15 +28,11 @@ image filter should move to the GPU and how that affects a competing renderer.
 
 ## Recommended next steps
 
-1. **Run the cache-policy trace comparison (R01, I01).** Compare default LRU,
-   manager-selected eviction with a reuse hint, and application-selected
-   eviction. Give the last two policies the same information. Replay the same
-   requests and per-client budgets for all three. Include a client that scans
-   one-use data while reusing an index, plus a competing reader. Try a workload
-   that suits LRU and one with stale hints. The deliverable is a reproducible
-   replay with its command, workload, budgets, and a table of misses and bytes
-   fetched for each client. Link the results from the
-   [Exokernel application note](research/exokernel/application.md#proposed-experiments).
+1. **Extend the cache replay (R01, I01).** Give the manager the option to bypass
+   admission on the existing one-pass bit. Compare identical actions before
+   adding hints. Capture a build with semantic hints available at access time.
+   Vary the budget and report foreground and background progress separately.
+   The current real ZIP trace supplies a baseline without semantic annotations.
 2. **Check what those misses cost on a shared device.** Use step 1 to select
    an informative workload for a timed run. Record device, software, cache
    conditions, and repetitions. Compare throughput and tail latency for each
@@ -41,7 +40,11 @@ image filter should move to the GPU and how that affects a competing renderer.
    times, so trace counts alone leave the effect on the neighbor open. Record
    what the timed results change in the [policy comparison](synthesis.md#application-specific-policy-and-system-wide-resource-control).
    [Competing-reader measurements](research/exokernel/research.md#related-research-on-caching-and-reclamation)
-3. **Investigate Barrelfish (R03) for the next literature session.** This can
+3. **Study driver containment and recovery (I15, R08).** Compare native and
+   VM ownership when a driver fails with DMA outstanding. Include interrupt
+   routing, ACPI and power management in the inventory of host services.
+   Start with the [review's literature leads](reviews/2026-11-30-project-review.md#f9-literature-gaps-unverified-leads).
+4. **Investigate Barrelfish (R03) in a subsequent literature session.** This can
    proceed independently of the experiment. Start with the original multikernel
    paper linked in the seed. Identify an operation the authors measured, the
    shared-state baseline, and the topology on which the result depended.
