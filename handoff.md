@@ -52,6 +52,17 @@ image filter should move to the GPU and how that affects a competing renderer.
    `application.md` frame one question about coordinating resource allocation
    on the project's PC. [Barrelfish lead](research-backlog.md#research-leads) ·
    [Existing allocator question](research/exokernel/application.md#open-questions)
+5. **Research security against hostile applications (R25–R32, I17–I19).**
+   Verify the leads and write `research/security/research.md`. Go deep only on
+   the five angles inside the threat model, and frame the threat-model
+   question for the synthesis.
+   [Scope, questions and leads](research/security/application.md)
+6. **Research local inference (R33–R37, I20) after step 5.** Decide whether
+   the OS gains anything from understanding local models. Reach the three
+   conclusions on GPU arbitration, the value of a shared service, and whether
+   that service needs new OS mechanisms. Running it after step 5 lets it link
+   the security findings instead of repeating them.
+   [Scope, conditions and leads](research/local-inference/application.md)
 
 ## Passing the work on
 

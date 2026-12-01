@@ -19,6 +19,7 @@ them.
 | When should calls give way to shared queues? | I03, R16. Compare batching, cancellation and latency under load. |
 | How should programs name durable data? | I05, R11, R22. Compare paths and persistent references across crash and upgrade. |
 | Where should policy execute? | R01, R15, R18. Compare a library, service and kernel under equal budgets and stalled clients. |
+| Should the threat model widen to malicious devices, firmware or the build chain? | R27, R32, I15. Weigh DMA and supply-chain attacks against keeping a host OS in the trusted base. [Security note](research/security/application.md#should-the-threat-model-widen) |
 
 Prioritize isolation and device ownership because both constrain hardware
 sharing. Move a choice into specification when evidence supports it or the

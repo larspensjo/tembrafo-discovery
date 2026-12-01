@@ -73,8 +73,36 @@ Link the application note to the findings that motivate its candidates. See the
 [Exokernel research note](research/exokernel/research.md) and
 [application note](research/exokernel/application.md) for an example.
 
+Before a topic has findings, its `application.md` can hold the scope, the
+questions and the leads still to verify. Together with the
+[handoff](handoff.md) step, this is the session's brief. Sharpen the
+questions there rather than in a separate plan file, so they stay useful
+after the session.
+
 Use the root [synthesis note](synthesis.md) for cross-topic findings, open
 architectural questions, and the reasoning behind decisions. Record settled
 outcomes in the [decision log](decision-log.md). Give the specification
 deliverables their own files as they become substantial enough to use
 independently.
+
+## Finishing a session
+
+Before committing a session's work:
+
+- Check every lead against a primary source before it enters a note: the
+  paper, a specification, a CVE record with the vendor advisory, or official
+  documentation. News and blogs only help to find that source. A vendor page
+  is primary only for the vendor's own claims. Leave out a claim you cannot
+  verify instead of hedging it, and list omitted leads in the commit message.
+- Cite at section, table or figure level where possible. Give the hardware,
+  workload and baseline behind each quantitative result. Label preprints and
+  workshop papers. Date claims from documentation that changes often, such as
+  vendor platform pages.
+- Run `pwsh scripts/check-links.ps1`. It lists relative links and heading
+  anchors that do not resolve. Fix new findings.
+- Every backlog ID a note mentions exists in the
+  [research backlog](research-backlog.md). A committed ID is never reused or
+  renumbered.
+- The [decision log](decision-log.md) changes only by appending an accepted
+  entry.
+- Refresh the [handoff](handoff.md) as its closing section describes.
