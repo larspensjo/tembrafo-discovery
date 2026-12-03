@@ -6,7 +6,7 @@ Inventory checked 2026-11-30 using Windows CIM and the [GPU observation](researc
 | --- | --- |
 | OS and virtualization | Windows 11 Home build 26300. CIM reports a hypervisor present. WSL lists no installed distributions. A bootable guest configuration still needs testing. |
 | CPU and board | Ryzen 7 5800X3D, ASUS ROG STRIX B550-F GAMING |
-| Memory | Two 16 GiB modules, configured speed reported as 2666 |
+| Memory | Two 16 GiB DDR4 modules, configured speed reported as 2666. CIM documents this field in MHz, but on 2026-12-03 a second machine's DDR4-3200 modules reported 3200 in it, so read it as 2666 MT/s. In dual channel the theoretical peak is 2 × 8 B × 2666 MT/s ≈ 42.7 GB/s. The channel assignment and the modules' rated speed were not recorded. [CIM property](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-physicalmemory) |
 | Graphics | GeForce RTX 3070 Ti, 8 GiB, Windows driver 621.24 |
 | Storage | One detected disk, WDS100T1X0E-00AFY0 (WD_BLACK SN850), 1,000,202,273,280 bytes. Physical NAND-write counters and FDP/ZNS support are unverified. |
 | PCI devices | Intel I225-V Ethernet, AMD USB 3.10 host controllers, two High Definition Audio controllers, AMD SMBus |
@@ -24,6 +24,15 @@ Get-CimInstance Win32_PnPEntity | Where-Object DeviceID -like 'PCI*' | Select-Ob
 Use Windows for replay and Vulkan. Use a VM for guest interfaces and boot
 experiments. Physical NVK, Linux scheduling and ext4/F2FS tests await a
 dedicated setup. The system SSD is outside the destructive-test plan.
+
+A GPU-accelerated guest also awaits the Linux setup. The Venus renderer
+requires a Linux or Android host, and Hyper-V Discrete Device Assignment
+requires a Windows Server host.
+[Venus requirements](https://docs.mesa3d.org/drivers/venus.html#requirements) ·
+[DDA prerequisites](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/deploy/deploying-graphics-devices-using-dda)
+
+Record the machine in each experiment README when a run uses a different
+computer from this inventory.
 
 For a custom x86 guest, QEMU on Windows can use WHPX if the Windows
 Hypervisor Platform feature is enabled. QEMU was absent from PATH during the

@@ -81,12 +81,6 @@ protocol, while the hypervisor still owns device assignment and DMA isolation.
 LeVasseur et al. demonstrated this reuse pattern with existing drivers.
 [OSDI 2004 paper](https://www.usenix.org/legacy/event/osdi04/tech/full_papers/levasseur/levasseur.pdf)
 
-The 60.7 MiB below is specific to tinygrad's firmware path. Nouveau developers
-document an older firmware path for Turing and Ampere and report generally
-running conformance tests on GSP. Support and performance for NVK on this
-particular card with the older firmware remain open. A universal GSP size
-floor would require stronger evidence. [Nouveau developer's change rationale](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg555697.html)
-
 **Device discovery and boot graphics.** Tembrafo could read the PCI vendor and
 device IDs with its PCI support. If UEFI exposes a linear framebuffer on this
 card, the bootloader can pass its address, dimensions, stride and pixel format
@@ -142,6 +136,12 @@ describe this firmware revision and backend. The local GPU test above used
 Windows Vulkan. The direct PCI backend was inspected from source.
 [Versioned firmware files](https://gitlab.com/kernel-firmware/linux-firmware/-/tree/20251125/nvidia/ga102/gsp) ·
 [NVIDIA firmware provenance](https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware/+/refs/tags/20251125/WHENCE)
+
+The 60.7 MiB is specific to tinygrad's firmware path. Nouveau developers
+document an older firmware path for Turing and Ampere and report generally
+running conformance tests on GSP. Support and performance for NVK on this
+particular card with the older firmware remain open. A universal GSP size
+floor would require stronger evidence. [Nouveau developer's change rationale](https://www.mail-archive.com/dri-devel@lists.freedesktop.org/msg555697.html)
 
 To reproduce the source counts and archive sizes in PowerShell, run the first
 loop in a tinygrad v0.14.0 checkout with LF line endings. The second loop

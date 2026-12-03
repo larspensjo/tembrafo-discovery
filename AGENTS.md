@@ -48,5 +48,6 @@ For a named topic, use the [research backlog](research-backlog.md) to find prior
   Verify AI-assisted claims against sources or measurements.
 - Keep topic notes concise under `research/<topic>/`. Use `research.md` for
   findings and `application.md` for project-specific candidates. Record
-  project-wide synthesis and decisions in `synthesis.md` at the repository root.
+  project-wide synthesis in `synthesis.md` at the repository root and settled
+  commitments in `decision-log.md`.
   Add structure when the volume or shape of the research warrants it.

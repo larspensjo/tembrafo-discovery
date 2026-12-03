@@ -61,8 +61,9 @@ implementation.
 
 Place code and reproduction instructions in `experiments/<name>/`. Record
 the question, backlog IDs, hardware, software, date, command, results and
-limitations. For I14, record observed authoring and verification time when
-available, review defects and any unsafe Rust. Mark missing observations as
+limitations. For I14, record observable facts: lines of code, build or test
+iterations, defects caught by the compiler or review, and unsafe blocks. Add
+authoring and verification time when observed. Mark missing observations as
 unknown. A single assisted run cannot establish time saved. Identify who
 verified consequential claims and against which sources. Include subsequent
 adoption and maintenance experience when documented.
@@ -73,11 +74,11 @@ Link the application note to the findings that motivate its candidates. See the
 [Exokernel research note](research/exokernel/research.md) and
 [application note](research/exokernel/application.md) for an example.
 
-Before a topic has findings, its `application.md` can hold the scope, the
-questions and the leads still to verify. Together with the
-[handoff](handoff.md) step, this is the session's brief. Sharpen the
-questions there rather than in a separate plan file, so they stay useful
-after the session.
+Before a topic has findings, its `application.md` can hold the scope and the
+questions. Leads not yet checked go only in a section titled "Leads to
+verify". Together with the [handoff](handoff.md) step, this is the session's
+brief. Sharpen the questions there rather than in a separate plan file, so
+they stay useful after the session.
 
 Use the root [synthesis note](synthesis.md) for cross-topic findings, open
 architectural questions, and the reasoning behind decisions. Record settled
@@ -89,11 +90,14 @@ independently.
 
 Before committing a session's work:
 
-- Check every lead against a primary source before it enters a note: the
-  paper, a specification, a CVE record with the vendor advisory, or official
-  documentation. News and blogs only help to find that source. A vendor page
-  is primary only for the vendor's own claims. Leave out a claim you cannot
-  verify instead of hedging it, and list omitted leads in the commit message.
+- Check every lead against a primary source before it leaves a "Leads to
+  verify" section for findings, candidates or the synthesis. A backlog row may
+  name a system still to verify if it links to the note listing that lead.
+  Primary sources are the paper, a specification, a CVE record with the
+  vendor advisory, or official documentation. News and blogs only help to
+  find that source. A vendor page is primary only for the vendor's own
+  claims. Leave out a claim you cannot verify instead of hedging it, and list
+  omitted leads in the commit message.
 - Cite at section, table or figure level where possible. Give the hardware,
   workload and baseline behind each quantitative result. Label preprints and
   workshop papers. Date claims from documentation that changes often, such as
@@ -102,7 +106,8 @@ Before committing a session's work:
   anchors that do not resolve. Fix new findings.
 - Every backlog ID a note mentions exists in the
   [research backlog](research-backlog.md). A committed ID is never reused or
-  renumbered.
+  renumbered. The ID names its question. If a named system fails
+  verification, change the System column and keep the ID.
 - The [decision log](decision-log.md) changes only by appending an accepted
   entry.
 - Refresh the [handoff](handoff.md) as its closing section describes.

@@ -28,6 +28,7 @@ Everything in the synthesis that has no entry here has **proposed** status.
 ```md
 ## YYYY-MM-DD - Short title
 Kind: Working assumption | Accepted decision
+Owner: Who made the commitment.
 Decision: The commitment, in the present tense.
 Limits: What it does not cover, or what must not be broken. Optional.
 Why: One line.

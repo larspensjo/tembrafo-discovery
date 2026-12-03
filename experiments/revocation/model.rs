@@ -49,4 +49,19 @@ fn main() {
     assert!(region.read().is_none() && region.submit().is_none());
     region.data = Some(vec![7]);
     assert_eq!(region.read(), Some([7].as_slice()));
+    #[cfg(drop_in_flight)]
+    {
+        let mut busy = Region { data: Some(vec![1]), in_flight: 0 };
+        let _pending = busy.submit().unwrap();
+        drop(busy);
+    }
+    #[cfg(wrong_region)]
+    {
+        let mut a = Region { data: Some(vec![1]), in_flight: 0 };
+        let mut b = Region { data: Some(vec![2]), in_flight: 0 };
+        let from_a = a.submit().unwrap();
+        let _from_b = b.submit().unwrap();
+        b.completed(from_a);
+        assert!(b.discard());
+    }
 }

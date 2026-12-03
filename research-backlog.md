@@ -1,9 +1,10 @@
 # Research backlog
 
 The [original research seed](sources/OS-Research-Seed.md) preserves the discussion
-that produced these questions. Its R identifiers refer to systems to study and
-its I identifiers refer to project ideas to test. Links to topic notes show
-where work has begun. Use the [handoff](handoff.md) to choose the next session.
+that produced R01–R19 and I01–I15. Later sessions added R20–R37 and I16–I20.
+R identifiers refer to systems to study and I identifiers refer to project
+ideas to test. Links to topic notes and experiments show where work has begun.
+Use the [handoff](handoff.md) to choose the next session.
 
 ## Research leads
 
@@ -16,7 +17,7 @@ where work has begun. Use the [handoff](handoff.md) to choose the next session.
 | R05 | Singularity | Which isolation guarantees depend on language restrictions and communication contracts? | [Seed §4][isolation] |
 | R06 | seL4 | Which authority guarantees does the verification establish, and which assumptions does it leave to hardware and surrounding software? | [Seed §4][isolation] |
 | R07 | Theseus | What state and outstanding references must a component account for before it can be replaced? | [Seed §4][isolation] |
-| R08 | RedLeaf | What can be recovered after a driver fails with requests still in flight? | [Seed §4][isolation] |
+| R08 | RedLeaf | What can be recovered after a driver fails with requests still in flight? | [Seed §4][isolation] and [revocation model](experiments/revocation/README.md) |
 | R09 | CHERI | Which bounds and permission guarantees depend on hardware capabilities, and what does revocation require? | [Seed §4][isolation] |
 | R10 | Asterinas | Which hardware invariants can a small unsafe framework enforce for kernel services written in safe Rust? | [Seed §4][isolation] |
 | R11 | Twizzler | Which benefits of persistent object references survive when storage is ordinary RAM backed by an SSD? | [Seed §5][hardware] |
@@ -27,7 +28,7 @@ where work has begun. Use the [handoff](handoff.md) to choose the next session.
 | R16 | Demikernel | What buffer ownership, completion, and cancellation semantics can different I/O backends support efficiently? | [Seed §6][scheduling] |
 | R17 | Junction | Which Linux semantics account for most of the cost of running existing applications? | [Seed §6][scheduling] |
 | R18 | Linux sched_ext | How do scheduling constraints and fallback affect the policies a developer can safely try? | [Seed §6][scheduling] |
-| R19 | Flux | Which Linux semantics can a libOS retain while reducing runtime overhead? | Tian et al. report near-Junction Memcached throughput under a 100 µs p99 target after changing scheduling, interrupt delivery and syscall paths. [SOSP 2026, pp. 499–515](https://doi.org/10.1145/3830418.3843881) |
+| R19 | Flux | Which Linux semantics can a libOS retain while reducing runtime overhead? | [Seed §6][scheduling] and [SOSP 2026 paper](https://doi.org/10.1145/3830418.3843881) |
 | R20 | F2FS | When does grouping writes by lifetime reduce the cost of cleaning on a block SSD? | [SSD file-system findings](research/ssd-storage/research.md) |
 | R21 | NVMe Flexible Data Placement and Zoned Namespaces | How much does it help to communicate placement to the SSD, and what changes when the host must reclaim whole zones? | [FDP and ZNS comparisons](research/ssd-storage/research.md) |
 | R22 | TxFS | Which application updates benefit from one durable commit spanning multiple files? | [Transaction findings](research/ssd-storage/research.md#publishing-related-files-together) |
@@ -69,9 +70,9 @@ original proposals for I01–I15. [Seed §7](sources/OS-Research-Seed.md#7-candi
 | I10 | Intent-based allocation | How should the allocator arbitrate conflicting latency, throughput, or energy objectives? |
 | I11 | Adaptive resource management | How do delayed or inaccurate measurements affect policy stability and overhead? |
 | I12 | Compatibility as a library | Which semantics must be shared across clients to support existing software? [Library compatibility candidate](research/exokernel/application.md#candidates-for-modern-evaluation) |
-| I13 | Application-declared reclaimability | Can advance declarations avoid a reclaim callback? Once eligibility is known, do regeneration-cost estimates reduce stalls? [Owner's original proposal](sources/OS-Research-Seed.md#8-expanded-original-idea-application-declared-reclaimable-memory-i13) and [current candidate](research/exokernel/application.md#reclaimable-memory-and-regeneration-cost) |
+| I13 | Application-declared reclaimability | Can advance declarations avoid a reclaim callback? Once eligibility is known, do regeneration-cost estimates reduce stalls? [Owner's original proposal](sources/OS-Research-Seed.md#8-expanded-original-idea-application-declared-reclaimable-memory-i13), [current candidate](research/exokernel/application.md#reclaimable-memory-and-regeneration-cost) and [revocation model](experiments/revocation/README.md) |
 | I14 | AI-assisted specialization | How does assistance change the effort to implement, verify, and maintain a specialized policy? [Existing hypothesis](research/exokernel/application.md#levels-of-resource-control) |
-| I15 | Driver portability and reuse | Which approaches to driver reuse cover the target PC's devices, and at what isolation and maintenance cost? [GeForce and Vulkan candidates](research/gpu/application.md#reusing-a-vulkan-implementation) |
+| I15 | Driver portability and reuse | Which approaches to driver reuse cover the target PC's devices, and at what isolation and maintenance cost? [GeForce and Vulkan candidates](research/gpu/application.md#reusing-a-vulkan-implementation) and [one Vulkan dispatch](experiments/vulkan-dispatch/README.md) |
 | I16 | Lifetime-aware SSD placement | Can an application's knowledge of which writes will expire together improve on placement inferred from update history? [Candidate and first experiment](research/ssd-storage/application.md#first-experiment) |
 | I17 | Hints that cross budgets | Which application hints influence decisions across budgets, and can the system bound a lying client's harm to what flooding alone could cause? [Questions and proposed experiment](research/security/application.md#first-experiment-proposed) |
 | I18 | User intent as authority | Can trusted UI turn a user's action into a scoped, revocable grant that applications and agents receive? [User-intent questions](research/security/application.md#questions-for-the-deep-angles) |

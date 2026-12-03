@@ -1,4 +1,4 @@
-# Tembrafo-discover licensing
+# Tembrafo-discovery licensing
 
 | Material | License |
 | --- | --- |

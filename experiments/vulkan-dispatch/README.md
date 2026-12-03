@@ -24,6 +24,12 @@ try {
 }
 ```
 
+A failed Vulkan call prints its name and exits 1. Exit codes 2–9 print
+nothing: 2 means no device with PCI ID `10de:2482` was found, and 5 means
+`shader.spv` is not in the working directory, which is `build` above. Codes
+3, 4 and 6 to 9 mark the queue, memory, shader-read and module-snapshot steps
+in [probe.cpp](probe.cpp). Exit code 10 means the buffer did not hold 42.
+
 On 2026-11-29 the kernel driver and three package DLLs totaled 293.0 MiB on
 driver 621.24. The snapshot measures file lengths and misses transient loads,
 firmware and dependencies used by other processes. A minimum installation,

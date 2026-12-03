@@ -4,5 +4,6 @@
     "titleBar.activeForeground": "#102a24",
     "titleBar.inactiveBackground": "#245746",
     "titleBar.inactiveForeground": "#d1fae5"
-  }
+  },
+  "cmake.sourceDirectory": "${workspaceFolder}/experiments/vulkan-dispatch"
 }

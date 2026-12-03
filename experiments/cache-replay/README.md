@@ -20,6 +20,31 @@ already conveys enough to implement bypass in the manager, so the result
 alone gives no reason to delegate eviction. Reversed hints remove the benefit
 of bypass. The reader has an independent budget and sees no queue delay in
 this model. Its miss count cannot predict foreground latency on a shared disk.
+Because each client has a private cache, the reader's count is independent of
+the application's hints by construction.
+
+The scan rows sit on a boundary. Each step reads four index pages and one new
+scan page, a five-page cycle that four LRU slots cannot hold, so LRU misses on
+every access. With reversed hints the managed policy inserts the index pages
+at the eviction end, which keeps three of them resident. Its 67 misses come
+from that cycle and do not show tolerance of wrong hints. On 2026-12-03 the
+script reproduced the table above with Python 3.15.2 on a second Windows 11
+machine, then repeated both scan workloads with other budgets:
+
+| Slots | Accurate hints: LRU / managed / explicit | Reversed hints: LRU / managed / explicit |
+| ---: | --- | --- |
+| 2 | 160 / 160 / 160 | 160 / 129 / 160 |
+| 3 | 160 / 160 / 160 | 160 / 98 / 160 |
+| 4 | 160 / 67 / 36 | 160 / 67 / 160 |
+| 5 | 36 / 36 / 36 | 36 / 36 / 160 |
+| 6 | 36 / 36 / 36 | 36 / 36 / 160 |
+
+Accurate hints help only at four slots. With fewer slots the four index pages
+cannot all stay resident, and from five slots LRU already keeps them. Below
+four slots reversed hints beat accurate ones, because inserting a repeating
+set at the eviction end keeps part of it resident. A hit promotes a page
+whatever its one-pass bit says, so the model cannot release a page after its
+final read. None of these workloads reads a scan page twice.
 
 The final trace records actual byte ranges requested by Python's ZIP verifier
 over an in-memory Git archive of the pinned commit. It has no application

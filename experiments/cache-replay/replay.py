@@ -31,7 +31,7 @@ def archive_reads():
     return reader.events
 
 
-def replay(events, policy):
+def replay(events, policy, slots=4):
     caches = {}
     misses = {}
     for client, page, once in events:
@@ -43,7 +43,7 @@ def replay(events, policy):
         misses[client] += 1
         if policy == "explicit" and once:
             continue
-        if len(cache) == 4:
+        if len(cache) == slots:
             cache.popitem(last=False)
         cache[page] = None
         if policy == "hint" and once:
@@ -69,3 +69,8 @@ if __name__ == "__main__":
     for name, events in workloads.items():
         for policy in ("LRU", "hint", "explicit"):
             print(name, policy, replay(events, policy))
+    for name in ("scan+index", "reversed hints"):
+        for slots in range(2, 7):
+            misses = [replay(workloads[name], p, slots)["app"]
+                      for p in ("LRU", "hint", "explicit")]
+            print(name, slots, "slots", misses)

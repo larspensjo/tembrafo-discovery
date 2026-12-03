@@ -39,8 +39,11 @@ binaries, and unsafe code or FFI.
 
 **Hints that cross budgets.** Classify each existing hint by whether it
 influences decisions only within the client's own budget or across budgets.
-The [cache replay](../../experiments/cache-replay/README.md)'s reversed hints
-only hurt the liar, so I01 hints are within budget. I13 regeneration costs
+I01 hints stay within budget only while cache budgets are strictly partitioned
+and contention for the backing device is bounded. The
+[cache replay](../../experiments/cache-replay/README.md) gives each client a
+private cache and no shared device, so its reversed hints hurt only the liar
+by construction. I13 regeneration costs
 cross budgets if the allocator compares them between clients. I16 lifetime
 placement crosses budgets through cleaning cost on shared segments. I10
 intents cross budgets by construction. Can the system bound the harm a lying

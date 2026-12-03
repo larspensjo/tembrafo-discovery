@@ -37,7 +37,15 @@ files or snapshots, even after its predicted lifetime has passed.
    durability, cache budgets, and offered load. Record throughput, p99 latency,
    drive model and firmware, fill level, warm-up, and repetitions. Count host
    writes separately. Device write amplification requires a physical media-write
-   counter as well as a host-write counter.
+   counter as well as a host-write counter. Record whether deletions send
+   discard (TRIM, NVMe Deallocate) to the drive. Without it the drive still
+   treats deleted blocks as live and may copy them during its own garbage
+   collection, which confounds the comparison. ext4 sends discards only with
+   the `discard` mount option.
+   [ext4 mount options](https://docs.kernel.org/admin-guide/ext4.html#options)
+   Intermediates deleted before writeback never reach the drive, so report
+   host bytes written per application byte. Check that bypassing cache
+   admission (I01) does not turn such in-memory handoffs into SSD reads.
 
 Favor automatic grouping if hints add little or strand too much space.
 A benefit confined to file-system cleaning would still be meaningful on a

@@ -67,9 +67,11 @@ would justify investigating more control.
 
 In the first replay a one-pass hint yielded 67 misses when every page had to
 enter the cache and 36 when the caller could bypass admission. A manager could
-implement bypass from the same bit. Test that policy before interpreting the
-gap as evidence for application-controlled eviction. Shared-device timing
-remains open. [Replay results](experiments/cache-replay/README.md)
+implement bypass from the same bit. Both figures depend on a four-slot budget
+that just fits the index. With fewer or more slots the hint changed nothing.
+Test that policy across budgets before interpreting the gap as evidence for
+application-controlled eviction. Shared-device timing remains open.
+[Replay results](experiments/cache-replay/README.md)
 
 ## What applications know about storage lifetime
 
@@ -125,9 +127,12 @@ its network interface.
 [Arrakis hardware conditions](research/exokernel/research.md#related-research-on-direct-io)
 
 The [Rust revocation model](experiments/revocation/README.md) rejects a live
-CPU borrow across discard and a completion token consumed twice. The model
-still needs a trusted runtime event before recycling a device buffer. Driver
-reset must supply corresponding evidence when completion is lost.
+CPU borrow across discard and a completion token consumed twice. It accepts
+dropping a region with a request outstanding and delivering a completion to
+the wrong region, so its handles do not yet tie a device request to its
+buffer. The model still needs a trusted runtime event before recycling a
+device buffer. Driver reset must supply corresponding evidence when
+completion is lost.
 
 ## GPU ownership and task placement
 

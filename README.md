@@ -1,6 +1,6 @@
-# Tembrafo-discover
+# Tembrafo-discovery
 
-Tembrafo-discover is the research repository for **Tembrafo**, a proposed
+Tembrafo-discovery is the research repository for **Tembrafo**, a proposed
 operating system. The project explores how Tembrafo could manage resources and
 expose hardware capabilities. It starts with individual concepts and research
 findings, then uses the evidence to develop an architecture and specification.
@@ -23,11 +23,17 @@ Any future operating system implementation will live in a separate repository.
 ## Research notes
 
 - Start with the [research handoff](handoff.md) for the next experiment or
-  literature investigation. The [research backlog](research-backlog.md) indexes
-  the questions from the [original seed](sources/OS-Research-Seed.md).
-- Exokernel [research](research/exokernel/research.md) covers the original
-  prototypes. The [application note](research/exokernel/application.md) covers
-  candidate adaptations and open questions.
+  literature investigation. The [research backlog](research-backlog.md) is the
+  complete index of questions and links each to its notes. Its first entries
+  come from the [original seed](sources/OS-Research-Seed.md).
+- Topic notes live under `research/<topic>/`: `research.md` holds published
+  findings and `application.md` holds candidates, open questions and session
+  briefs. Topics so far: [Exokernel](research/exokernel/research.md),
+  [SSD storage](research/ssd-storage/research.md),
+  [GPU](research/gpu/research.md), [security](research/security/application.md)
+  and [local inference](research/local-inference/application.md).
+- Experiments under `experiments/<name>/` hold runnable code and dated results.
+  The [lab inventory](environment.md) describes the workstation they run on.
 - [Architectural synthesis](synthesis.md) tracks design questions and compares
   candidates as research accumulates. The [decision log](decision-log.md)
   records settled commitments.
