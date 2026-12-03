@@ -1,8 +1,10 @@
 # Security against hostile applications
 
-Status: questions framed 2026-11-30; no literature verified yet. This note
-holds the scope, questions and leads for the first security session. Findings
-go in `research.md` once their sources are checked.
+Status: questions framed 2026-11-30; no literature verified yet for the five
+deep security angles (R07, R08 and R10 under [Questions left to R05–R10](#questions-left-to-r05r10)
+now link to verified findings). This note holds the scope, questions and
+leads for the first security session. Findings go in `research.md` once
+their sources are checked.
 
 The [threat model](../../decision-log.md#2026-11-30---threat-model-hostile-applications-faulty-drivers)
 treats applications as potentially hostile and drivers as potentially faulty.
