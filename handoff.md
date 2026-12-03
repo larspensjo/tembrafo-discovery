@@ -31,62 +31,77 @@ below tests placement on its stock Vulkan driver.
 [Driver options](research/gpu/research.md#what-a-geforce-driver-needs-from-the-os)
 
 On 2026-12-03 the handoff put isolation ahead of the policy experiments. The
-synthesis ranks it first, it constrains the kernel more than cache or
-placement policy does, and none of the R05–R10 papers has been read. The
-policy experiments are easier to test once a kernel can run them.
+first isolation session read Theseus (R07), RedLeaf (R08), Asterinas (R10)
+and Linux `rust_binder` CVE records from primary papers and source. None of
+the three Rust systems alone satisfies Tembrafo's threat model (hostile apps
+and faulty DMA drivers): Theseus and RedLeaf omit hardware address spaces
+and IOMMU protection (and RedLeaf tested recovery only on an in-memory block
+device), while Asterinas shrinks its kernel memory-safety TCB to 14.0% via
+`OSTD` but lacks intra-kernel driver restart, shares one global IOMMU page
+table across all PCI devices, and has an unimplemented IOTLB flush `FIXME`.
+[Isolation findings](research/isolation/research.md) ·
+[Isolation candidates](research/isolation/application.md)
 
 ## Next step
 
-**Isolation foundations in the Rust systems (R07, R08, R10).** Read Theseus,
-RedLeaf and Asterinas from the original papers, and their source where it
-answers a question. For each system, record:
+**Proposed: Remaining isolation foundations (R05, R06, R09).** *Proposed on
+2026-12-03; awaiting owner confirmation.* Can hardware-isolated capability
+enforcement (seL4), language/channel contracts (Singularity) or hardware
+capabilities/tagging (CHERI, Apple MIE, x86 ChkTag) close the gaps left by
+the Rust systems—specifically bounding hostile applications, revoking
+authority and isolating faulty drivers—on Tembrafo's x86-64 workstation?
 
-- which guarantees come from the language, from verification and from
+Read Singularity (R05), seL4 (R06) and CHERI (R09) from the original papers
+and current verification/silicon documentation. Record for each system:
+
+- which guarantees come from the language, from formal verification and from
   hardware;
-- what code is trusted or unsafe, with its size where the authors report it;
-- what it assumes about drivers and DMA;
-- what the authors measured, on which hardware and against which baseline.
+- what lies inside and outside the trusted or verified boundary;
+- how capability delegation, revocation and driver/DMA isolation work and
+  what they cost;
+- what transfers to Tembrafo's x86-64 workstation (which has no CHERI
+  hardware).
 
-Answer the [questions left to R07, R08 and R10](research/security/application.md#questions-left-to-r05r10).
-Put findings in `research/isolation/research.md` and candidates for Tembrafo
-in `application.md` beside it, and link them from the backlog rows. Note
-where RedLeaf's recovery bears on the two gaps the
-[revocation model](experiments/revocation/README.md) accepts.
-[Open question](synthesis.md#open-architectural-questions) ·
-[Seed leads](sources/OS-Research-Seed.md#4-research-map-safety-isolation-and-evolvability)
+Answer the [questions left to R05, R06 and R09](research/security/application.md#questions-left-to-r05r10).
+Add findings to [research/isolation/research.md](research/isolation/research.md),
+link them from the backlog rows, and update
+[research/isolation/application.md](research/isolation/application.md) with a
+component-class verdict: for each class in the
+[driver inventory](research/gpu/research.md#how-much-driver-does-one-operation-need)
+plus hostile applications and policy modules, state whether it needs language
+isolation, hardware isolation or both, and which evidence would change that.
 
 ## Candidates for later steps
 
-Ordered by the 2026-12-03 recommendation. Each evaluation may reorder, merge
-or drop them. Experiment candidates end with a proposed verdict. Before the
-run, the owner confirms it and sets any threshold, as in the
+Ordered by the 2026-12-03 evaluation. Each evaluation may reorder, merge or
+drop them. Experiment candidates end with a proposed verdict. Before the run,
+the owner confirms it and sets any threshold, as in the
 [local-inference conditions](research/local-inference/application.md#three-conclusions-to-reach).
 
+- **Driver containment and recovery (I15, R08).** Directly follows up the
+  DMA-in-flight gap exposed in RedLeaf and Asterinas. First extend the
+  [revocation model](experiments/revocation/README.md) with candidate fixes
+  for `drop_in_flight` and `wrong_region`—incorporating the
+  [RedLeaf/Asterinas constraints](research/isolation/application.md#bearing-on-the-revocation-model)
+  (runtime-held untyped buffers, bound completion identity, non-`Drop` safety
+  under `mem::forget`). Then compare native (per-device IOMMU + IOTLB flush +
+  PCIe FLR) and driver-VM ownership when a driver fails with DMA outstanding,
+  including interrupt routing, ACPI and power management in the host-service
+  inventory. Verdict: for each ownership model, state whether it can
+  establish that DMA has stopped and restore unaffected clients, and what it
+  leaves to trusted host code.
 - **Boot a probe and measure isolation boundaries (R05, R06).** Boot a
   minimal Rust kernel in QEMU on the workstation with UEFI, serial output,
   paging and one interrupt. First check that QEMU runs with the Windows
   Hypervisor Platform, as the [lab inventory](environment.md) requires.
   Measure a call into another component in the same address space, a system
   call round trip, an address-space switch with and without PCID, and a
-  message between two cores through shared memory. Cross-check guest timings
-  against native measurements. Keep the probe small and move it to the OS
-  repository if it grows into a kernel. Verdict: state which boundaries are
-  cheap enough to cross on every request and which only per batch.
-- **Driver containment and recovery (I15, R08).** Compare native and VM
-  ownership when a driver fails with DMA outstanding. Include interrupt
-  routing, ACPI and power management in the inventory of host services.
-  First extend the [revocation model](experiments/revocation/README.md) with
-  its candidate fixes for the two gaps it accepts. Start from the RedLeaf
-  findings and the driver-VM and recovery evidence in the
-  [GPU driver inventory](research/gpu/research.md#how-much-driver-does-one-operation-need).
-  Verdict: for each ownership model, state whether it can establish that DMA
-  has stopped and restore unaffected clients, and what it leaves to trusted
-  host code.
-- **Remaining isolation foundations (R05, R06, R09).** Read Singularity,
-  seL4 and CHERI from the original papers. Neither PC has CHERI hardware, so
-  record what transfers to x86-64. Verdict: for each component class in the
-  driver inventory, state whether it needs language isolation, hardware
-  isolation or both, and which evidence would change that.
+  message between two cores through shared memory—replacing RedLeaf's 2014
+  Haswell and Asterinas's PCID-disabled single-core VM baselines with local
+  Ryzen 7 5800X3D numbers. Cross-check guest timings against native
+  measurements. Keep the probe small and move it to the OS repository if it
+  grows into a kernel. Verdict: state which boundaries are cheap enough to
+  cross on every request and which only per batch.
 - **Security against hostile applications (R25–R32, I17–I19).** Verify the
   leads and write `research/security/research.md`. Go deep only on the five
   angles inside the threat model, and frame the threat-model question for the

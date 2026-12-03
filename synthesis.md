@@ -13,7 +13,7 @@ them.
 
 | Question | Evidence needed |
 | --- | --- |
-| Which components need language isolation, hardware isolation or both? | R05–R10. Bound hostile apps and recover outstanding resources after driver failure. |
+| Which components need language isolation, hardware isolation or both? | R05–R10. Bound hostile apps and recover outstanding resources after driver failure. R07, R08 and R10 covered in [isolation findings](research/isolation/research.md) and [candidates](research/isolation/application.md); R05, R06 and R09 open. |
 | Who owns physical devices? | I15. Compare guest, driver VM and native approaches on DMA containment, reset and porting effort. |
 | Which compatibility belongs in a library or VM? | I12, R17, R19. Identify a workload that requires foreign OS semantics. |
 | When should calls give way to shared queues? | I03, R16. Compare batching, cancellation and latency under load. |
@@ -132,7 +132,41 @@ dropping a region with a request outstanding and delivering a completion to
 the wrong region, so its handles do not yet tie a device request to its
 buffer. The model still needs a trusted runtime event before recycling a
 device buffer. Driver reset must supply corresponding evidence when
-completion is lost.
+completion is lost. RedLeaf's `RRef` move semantics and queue-slot ownership
+show how to close the client-side halves of both gaps, while RedLeaf's
+`drop_domain()` and Asterinas's unimplemented IOTLB flush show why hardware
+quiescence still gates frame reuse.
+[Isolation bearing on revocation](research/isolation/application.md#bearing-on-the-revocation-model)
+
+## Isolation boundaries and the unsafe core
+
+**Proposed boundary split from the Rust systems (R07, R08, R10).** None of
+Theseus, RedLeaf or Asterinas alone satisfies Tembrafo's threat model of
+hostile applications and faulty DMA drivers. Together they separate three
+concerns that can be evaluated independently:
+
+- **Kernel memory-safety core (`OSTD` pattern).** Confining `unsafe` to a
+  small framework (`OSTD` was 14.0% of Asterinas's linked code vs. 62.4% in
+  Theseus and 66.1% in RedLeaf) eliminates driver `unsafe` invariant bugs
+  such as Linux `CVE-2025-68260`, provided externally modifiable memory
+  (user-mapped or DMA) uses copy-based untyped interfaces rather than Rust
+  `&T`/`&mut T` references. Safe policy injection lets complex policies
+  (schedulers, allocators, and Tembrafo's I01/I13 candidates) evolve outside
+  the unsafe TCB while a small mechanism checks safety invariants.
+- **Hostile applications and non-memory-safety bugs.** Follow-on 2025–2026
+  Linux `rust_binder` CVEs (`CVE-2026-43433`, `CVE-2026-43434`,
+  `CVE-2025-71181`) show that safe Rust in one shared kernel domain still
+  permits logic/TOCTOU privilege escalation and deadlocks. Hardware address
+  spaces remain the leading candidate for hostile applications pending R05,
+  R06, R09 and local boundary timings.
+- **Faulty drivers with DMA.** RedLeaf's shadow-driver recovery was evaluated
+  only on an in-memory block device without IOMMU, while Asterinas shares one
+  global IOMMU page table across all PCI devices and lacks IOTLB flushing on
+  unmap in inspected source. Native driver containment requires per-device
+  IOMMU domains and synchronous IOTLB invalidation or device reset before
+  reclaiming memory; comparing that against driver VMs belongs to I15.
+  [Isolation findings](research/isolation/research.md) ·
+  [Isolation candidates](research/isolation/application.md)
 
 ## GPU ownership and task placement
 

@@ -99,14 +99,16 @@ agent acts for the user, what counts as the user's intent?
 - **R06 seL4:** what the proofs establish for capability authority, the cost
   of revoking through the derivation tree, and what lies outside the verified
   boundary.
-- **R07 Theseus:** which state and references must be accounted for before a
-  component is replaced.
-- **R08 RedLeaf:** recovery with requests in flight, and reclaiming memory
-  after a domain fails.
+- **R07 Theseus:** answered in
+  [Theseus replacement state and references](../isolation/research.md#state-and-references-required-for-component-replacement).
+- **R08 RedLeaf:** answered in
+  [RedLeaf reclamation and in-flight recovery](../isolation/research.md#drivers-dma-domain-reclamation-and-in-flight-recovery)
+  and [revocation bearing](../isolation/application.md#bearing-on-the-revocation-model).
 - **R09 CHERI:** hardware bounds, temporal safety and sweeping revocation.
   Hardware memory tagging (Apple MIE, x86 ChkTag) belongs here.
-- **R10 Asterinas:** the size of the unsafe framework and the invariants it
-  enforces. Rust CVEs in Linux are evidence for its question.
+- **R10 Asterinas:** answered in
+  [Asterinas invariants and TCB size](../isolation/research.md#asterinas-r10)
+  and [Linux Rust CVEs](../isolation/research.md#rust-cves-in-linux).
 
 ## Should the threat model widen?
 
@@ -152,8 +154,6 @@ source before it enters a note.
 - HiStar (OSDI 2006), Flume (SOSP 2007), RLBox (USENIX Security 2020), ERIM
   (USENIX Security 2019).
 - Apple MIE and EMTE (vendor claim). x86 ChkTag: recheck silicon status.
-- CVE-2025-68260 (Rust Binder): quote the source's framing rather than
-  calling it the first Rust CVE.
 - Atmosphere, SOSP 2025: its person-year figure describes that project only.
 - Biggs, Lee and Heiser, "The Jury Is In", APSys 2018.
 - USEC and JANUS (OSDI 2026): uncertain, verify carefully.

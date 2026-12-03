@@ -30,7 +30,9 @@ Any future operating system implementation will live in a separate repository.
   findings and `application.md` holds candidates, open questions and session
   briefs. Topics so far: [Exokernel](research/exokernel/research.md),
   [SSD storage](research/ssd-storage/research.md),
-  [GPU](research/gpu/research.md), [security](research/security/application.md)
+  [GPU](research/gpu/research.md),
+  [isolation](research/isolation/research.md),
+  [security](research/security/application.md)
   and [local inference](research/local-inference/application.md).
 - Experiments under `experiments/<name>/` hold runnable code and dated results.
   The [lab inventory](environment.md) describes the workstation they run on.
