@@ -56,64 +56,167 @@ decided after the boundary probe and R25.
 [What R05, R06 and R09 change](research/isolation/application.md#what-r05-r06-and-r09-change) ·
 [Owner questions](research/isolation/application.md#open-owner-questions)
 
+On 2026-12-04 the owner confirmed the driver containment step (I15, R08).
+A new [containment model](experiments/revocation/README.md#containment-extension-i15-r08)
+tested both candidate fixes. In the model they close `drop_in_flight` and
+`wrong_region` once only an IOMMU invalidation releases a frame. Completions
+and resets then govern only the reuse of keys, queues and I/O addresses.
+The AMD IOMMU specification makes frame release independent of the device
+while ATS is off. Reuse needs device evidence, which public sources give
+only for the NVMe SSD, and replay there only for retry-safe commands. The
+I225-V and the RTX 3070 Ti stay unresolved under native ownership and in a
+driver VM alike. An adapter-wide GPU reset loses every client's device, and
+narrower GPU failures are unresolved. The remaining risk is a failed driver
+that reports an unfinished command as complete. The owner's review of the
+same day bounded these results and found six gaps in the model, which the
+next step takes up.
+[Containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08) ·
+[Device evidence](research/isolation/device-recovery.md) ·
+[PCI topology](environment.md#pci-topology-and-dma-isolation)
+
 ## Next step
 
-**Proposed: Driver containment and recovery (I15, R08).** *Proposed on
-2026-12-03 after the R05, R06 and R09 session; awaiting owner confirmation.*
-When a driver on Tembrafo's workstation fails with DMA outstanding, what
-must the runtime observe before it releases the driver's buffers or reuses
-its queues and I/O addresses? Can children-before-reclamation accounting and
-per-submission completion matching close `drop_in_flight` and
-`wrong_region` in the [revocation model](experiments/revocation/README.md)?
+**Capability-layer property test with device children (R06, I06, I15).**
+*Confirmed by the owner on 2026-12-04, relayed by the Project orchestration
+session, over the boundary probe in QEMU. The owner starts it in a new
+session.* It implements the owner's
+[decision on kernel-core assurance](decision-log.md#2026-12-03---assure-the-kernel-core-with-safe-rust-and-tests-before-proof).
 
-1. Extend the revocation model with the two candidate fixes from the
-   [revocation bearing](research/isolation/application.md#bearing-on-the-revocation-model):
-   - Record each outstanding request and device mapping as a child of its
-     region. Allow discard to reclaim the whole region only when it has no
-     children, as seL4 does before resetting an untyped region. New
-     submissions to a region that has children stay legal.
-   - Have the trusted runtime consume exactly one outstanding submission
-     per completion. Identify it by the key the device reports, such as
-     the NVMe submission queue and command identifiers. Bind the
-     submission to its region and generation when it is submitted, and
-     state when a key may be reused.
-   - Exercise duplicate, out-of-order and post-reset completions.
-   - Keep the RedLeaf and Asterinas constraints: runtime-held untyped
-     buffers, device-reported completion identity, and no reliance on
-     `Drop` under `mem::forget`. The experiment README gives the build
-     command.
-2. For the workstation's NVMe SSD, Intel I225-V NIC and RTX 3070 Ti, ask
-   two questions separately:
-   - When can the old frame be released? Candidates are command
-     completion, an IOMMU unmap with page invalidation followed by a
-     finished `COMPLETION_WAIT`, or a function-level reset. For the second,
-     see the AMD IOMMU specification rev. 3.05, §§2.4.1 and 2.4.4,
-     summarized in the
-     [isolation application note](research/isolation/application.md#what-r05-r06-and-r09-change).
-     Record which workstation devices cache translations themselves and so
-     also need their IOTLBs invalidated.
-   - When can a queue or I/O address be reused? A device with queued work
-     can issue DMA again if the same I/O address is remapped, so this
-     needs device-specific evidence. The NVMe, PCIe and AMD IOMMU
-     specifications do not define the I225-V's or the RTX 3070 Ti's
-     queue-completion semantics. A device without an available reset or
-     completion contract gets an unresolved verdict.
+Question: do seL4-style integrity and authority confinement hold in a small
+Rust model of capability derivation, revocation, untyped memory and device
+mappings? Do the containment rules hold too, under random operation
+sequences rather than five chosen scenarios?
 
-   Note which events Tembrafo must implement itself, since seL4 has no AMD
-   IOMMU driver.
-3. Compare native ownership with a driver VM for the same failure,
-   including interrupt routing, ACPI and power management in the
-   host-service inventory.
+### What is settled
 
-Verdict: for each ownership model and device, state whether it can establish
-when the old frames may be released and when queues and I/O addresses may be
-reused, or mark the device unresolved. Also state whether it can restore
-unaffected clients, and what it leaves to trusted host code. Record results in
-the experiment README and the isolation application note.
+- **Owner decisions that bind the step.** The kernel core is safe Rust
+  around a small audited `unsafe` core. Randomized grant/revoke tests check
+  integrity and authority confinement as properties, not as theorems. The
+  decision chooses no proof tool and leaves DMA to IOMMU ownership. The
+  [threat model](decision-log.md#2026-11-30---threat-model-hostile-applications-faulty-drivers)
+  covers hostile applications and faulty drivers and trusts device
+  firmware.
+- **seL4 semantics to model** (findings, not decisions). `Mint` silently
+  downgrades rights above the source's, and a badge cannot change once set.
+  `Revoke` deletes every derived child. An untyped region allocates at a
+  watermark while children exist, and resets and zeroes only when none
+  remain. Authority confinement assumes a well-formed policy, with no Grant
+  between separate labels.
+- **Containment rules to fold in** (results of 2026-12-04, as bounded by
+  the owner's review the same day). Only an IOMMU invalidation releases a
+  frame: clear the entry, invalidate, then wait for `COMPLETION_WAIT`, with
+  ATS off (AMD §2.4.1). Completions and resets govern only the reuse of
+  keys, queues and I/O addresses. A completion must match its reported key,
+  the generation bits in its CID and the current epoch of its completion
+  ring. A key is reusable only once no older completion carrying it can
+  arrive. A deleted submission queue's keys become reusable only once its
+  completion ring is drained or replaced. An I/O address that an outstanding
+  command names stays quarantined. Private fields stop a client from
+  freeing a buffer or building a handle. They do not stop it from
+  presenting a handle that another runtime issued. The open risk is a
+  failed driver that reports an unfinished command as complete
+  (`forged_completion`). Trusted code must read completions from a ring the
+  driver cannot write. Otherwise the driver's addresses stay quarantined
+  from submission until trusted reset evidence.
+
+### What the step should produce
+
+1. Model capabilities: derive, revoke and retype from untyped memory.
+   Distinguish allocation past the watermark from whole-region reset, as
+   seL4 17.0.0 does.
+2. Fold in the [containment runtime](experiments/revocation/containment.rs):
+   device mappings and outstanding commands as children, frame release only
+   after mapping removal, key and I/O address reuse, ring epochs. Start from
+   a copy, so that the revocation experiment's recorded results stay
+   reproducible.
+3. Close the six gaps the review found in that runtime
+   ([limits](experiments/revocation/README.md#containment-extension-i15-r08)):
+   - separate submission queues from a completion ring they may share. The
+     ring's epoch changes only when it is drained or replaced, and a
+     controller reset retires every queue;
+   - refuse unknown queue numbers instead of panicking;
+   - bind handles to the runtime that issued them;
+   - end each run with a checked teardown that unmaps before any buffer is
+     freed;
+   - enforce one frame per region, or reserve and quarantine whole ranges;
+   - keep the payload of outstanding writes, so that retry-safe commands
+     can be replayed.
+4. Generate random operation sequences with a small built-in generator and
+   a printed seed, so that `rustc` alone builds the test, with no crates and
+   no `unsafe`. Include tag reuse past the 16-step generation wrap across
+   two regions. Check integrity, authority confinement, no frame reclaimed
+   while mapped, no I/O address reused while a command names it, and at
+   most one command retired per completion. Check them against an
+   independent record of the work submitted to and actually finished by the
+   simulated device, not against the runtime's own table.
+5. Show that the test can fail. At least one `--cfg` build that breaks a
+   rule, such as a revoke that skips a child or the `forged_completion`
+   path, must make the random test report a violation and its seed. The
+   `forged_completion` variant must fail even with one outstanding command.
+6. Record which invariants the type system enforces, which need runtime
+   checks, and which the random test broke.
+
+The owner set no threshold. Choose the number of sequences, their length
+and the seeds before the run, and record them.
+
+Deliverables:
+
+- `experiments/capability-model/` (proposed name) with the source and a
+  README giving the question, backlog IDs, hardware, software, command,
+  dated results and limits.
+- A verdict section in the
+  [isolation candidates](research/isolation/application.md) that answers the
+  capability-layer entry under
+  [open questions](research/isolation/application.md#open-questions-for-the-next-steps).
+- Result links in the R06, I06 and I15 backlog rows, a synthesis update only
+  if the verdict changes it, and a refreshed handoff as described in
+  [passing the work on](#passing-the-work-on). No decision-log entry unless
+  the owner accepts a new commitment.
+
+Verdict: state which invariants the type system enforces, which need runtime
+checks or tests, and whether the model justifies weighing selective proof.
+
+### Reading order
+
+1. This section and [where things stand](#where-things-stand).
+2. The decision-log entries on
+   [kernel-core assurance](decision-log.md#2026-12-03---assure-the-kernel-core-with-safe-rust-and-tests-before-proof)
+   and the
+   [threat model](decision-log.md#2026-11-30---threat-model-hostile-applications-faulty-drivers).
+3. [What the seL4 proofs establish](research/isolation/sel4.md#what-the-proofs-establish)
+   and [seL4 capabilities](research/isolation/sel4.md#capabilities-delegation-revocation-and-reuse).
+4. [What R05, R06 and R09 change](research/isolation/application.md#what-r05-r06-and-r09-change)
+   and the
+   [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
+5. The [containment extension](experiments/revocation/README.md#containment-extension-i15-r08)
+   and `containment.rs` (302 lines). `model.rs` is the earlier single-owner
+   model.
+6. Only when a device rule needs its source: the
+   [device recovery findings](research/isolation/device-recovery.md) and the
+   AMD specification below.
+
+### Host rules
+
+The owner runs this repository's sessions on a shared host with little free
+memory, coordinated by the Project orchestration session.
+
+- **Builds.** Before each `rustc` build, send that session "want compiler"
+  and wait for "compiler yours". Check free memory first, build one at a
+  time with `rustc` rather than cargo, and report when done.
+- **AMD IOMMU specification.** The owner's copy of rev. 3.05 is at
+  `%USERPROFILE%\Downloads\48882-3.05.pdf`, because AMD's site refuses
+  automated downloads. The owner permitted reading that one file in place.
+  Never copy it into the repository. Cite
+  [AMD's URL](research/isolation/device-recovery.md#sources) with revision,
+  section and printed page.
+- **Asking first.** Ask the orchestration session before starting a VM or a
+  Codex round. Questions for the owner go through it in plain language, one
+  at a time.
+- **Commits.** Commit only on the owner's direct word.
 
 ## Candidates for later steps
 
-Ordered by the second 2026-12-03 evaluation. Each evaluation may reorder,
+Ordered by the 2026-12-04 evaluation. Each evaluation may reorder,
 merge or drop them. Experiment candidates end with a proposed verdict. Before
 the run, the owner confirms it and sets any threshold, as in the
 [local-inference conditions](research/local-inference/application.md#three-conclusions-to-reach).
@@ -132,14 +235,13 @@ the run, the owner confirms it and sets any threshold, as in the
   cross on every request and which only per batch. The result also feeds
   the owner's
   [decision on a wall-less application path](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first).
-- **Capability-layer property test (R06, I06).** Implements the owner's
-  [decision on kernel-core assurance](decision-log.md#2026-12-03---assure-the-kernel-core-with-safe-rust-and-tests-before-proof).
-  Model capability derivation, revocation and untyped memory in a small Rust
-  crate, distinguishing allocation past the watermark from whole-region
-  reset, and property-test seL4-style integrity and authority confinement,
-  as the seed's R06 experiment proposes. Verdict: state which invariants the type system
-  enforces, which need runtime checks or tests, and whether the model
-  justifies weighing selective proof.
+- **Observe device capabilities under Linux (I15).** The owner boots a
+  Linux live system on the workstation, without installing it, and records
+  `lspci -vvv` and `/sys/kernel/iommu_groups`. Verdict: state which devices
+  offer FLR and ATS. Also state whether the I225-V must share an ownership
+  unit with the chipset's USB and SATA controllers. The result settles the
+  open capability rows of the
+  [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
 - **Security against hostile applications (R25–R32, I17–I19).** Verify the
   leads and write `research/security/research.md`. Go deep only on the five
   angles inside the threat model, and frame the threat-model question for the

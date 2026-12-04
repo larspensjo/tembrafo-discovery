@@ -38,3 +38,29 @@ For a custom x86 guest, QEMU on Windows can use WHPX if the Windows
 Hypervisor Platform feature is enabled. QEMU was absent from PATH during the
 inventory. Verify the installed features and boot a guest before relying on
 accelerated timings. [QEMU Windows host requirements](https://www.qemu.org/docs/master/system/whpx.html)
+
+## PCI topology and DMA isolation
+
+Observed 2026-12-04 from Windows device properties. Each device's first
+location path gives its route from the root complex.
+
+| Device | Route | Shares the route with |
+| --- | --- | --- |
+| WD_BLACK SN850 (NVMe) | CPU root port `00:01.1` | nothing |
+| RTX 3070 Ti, function 0 | CPU root port `00:03.1` | its HD Audio controller, function 1 |
+| Intel I225-V | root port `00:01.2`, then the B550 chipset's bridges | the chipset's AMD USB and SATA AHCI controllers |
+
+Windows reported no `DEVPKEY_PciDevice` ATS, ACS or SR-IOV properties for
+any PCI device, and it does not expose the FLR capability bit. Whether the
+devices cache translations (ATS), whether the chipset ports isolate peer
+traffic (ACS), and which devices support FLR therefore remain unobserved.
+On the planned Linux setup, `lspci -vvv` and `/sys/kernel/iommu_groups`
+would show them. [Why they matter](research/isolation/device-recovery.md#amd-iommu-releasing-frames-and-fencing-a-device)
+
+```powershell
+Get-PnpDevice -PresentOnly | Where-Object InstanceId -like 'PCI\*' | ForEach-Object {
+  $p = Get-PnpDeviceProperty -InstanceId $_.InstanceId
+  [pscustomobject]@{ Name = $_.FriendlyName
+    Path = ($p | Where-Object KeyName -eq 'DEVPKEY_Device_LocationPaths').Data[0]
+    Caps = ($p | Where-Object KeyName -match 'Acs|Ats|Sriov').KeyName -join ' ' } }
+```

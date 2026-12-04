@@ -7,7 +7,9 @@ with [hostile applications and faulty drivers](../../decision-log.md#2026-11-30-
 and [native programs first](../../decision-log.md#2026-11-30---native-programs-first-foreign-binaries-deferred).
 The findings are the [Rust systems R07, R08 and R10](research.md) and the
 earlier foundations [Singularity (R05)](singularity.md), [seL4 (R06)](sel4.md)
-and [CHERI (R09)](cheri.md). Two outcomes are settled owner decisions:
+and [CHERI (R09)](cheri.md), plus the
+[device recovery evidence](device-recovery.md) for the workstation's
+devices. Two outcomes are settled owner decisions:
 [safe Rust and tested permission rules before proof for the kernel core](../../decision-log.md#2026-12-03---assure-the-kernel-core-with-safe-rust-and-tests-before-proof),
 and [hardware walls first for every application, with the same interface on
 both application paths](../../decision-log.md#2026-12-03---two-application-paths-hardware-walls-first).
@@ -221,6 +223,9 @@ Scoped verdict of 2026-12-03, by candidate layer. Statements marked
 
 ## Bearing on the revocation model
 
+*Both candidate fixes below were tested on 2026-12-04; see
+[driver containment and recovery](#driver-containment-and-recovery-i15-r08).*
+
 The [Rust revocation model](../../experiments/revocation/README.md) catches a
 live CPU borrow across discard and a double completion, but accepts two bugs:
 `drop_in_flight` (dropping a region while a device request is outstanding)
@@ -315,6 +320,144 @@ device:
   driver that misdelivers a completion between two regions it legitimately
   holds.
 
+## Driver containment and recovery (I15, R08)
+
+Result of 2026-12-04. The question was what a runtime must observe, when a
+driver fails with DMA outstanding, before it releases the driver's frames or
+reuses its queues and I/O addresses. Evidence:
+[device recovery findings](device-recovery.md) ·
+[containment model](../../experiments/revocation/README.md#containment-extension-i15-r08).
+Statements marked *inference* are this project's reasoning.
+
+### What the model settles
+
+- **Both fixes close their gaps in the model, with one refinement of the
+  children rule.** A frame is held by its live device mappings, not by its
+  completions. A command whose mapping has been invalidated no longer holds
+  the frame. It holds its key and its I/O address. This follows the AMD
+  procedure (AMD §2.4.1) and separates the owner's two questions. Only an IOMMU
+  invalidation releases a frame. Completions and resets govern reuse of keys,
+  queues and I/O addresses. The model leaves gaps that the capability-layer
+  step is to close: merged submission and completion queues, unknown queue
+  numbers, handles from another runtime, teardown, address ranges and
+  payloads ([limits](../../experiments/revocation/README.md#containment-extension-i15-r08)).
+- **Matching needs three guards, each with a bound.** A completion must
+  match the key the device reported and the generation bits in its CID, as
+  Linux's NVMe driver already checks. The generation repeats after 16
+  completions on one tag, so a key is safe to reuse only once no older
+  completion carrying it can still arrive. The completion must also come
+  from the current epoch of the completion ring, not of the submission
+  queue. Before a Delete I/O Submission Queue completes, the controller may
+  still post completions for that queue's commands to a completion queue
+  that other submission queues can share (NVMe §5.3.4). The deleted queue's
+  keys are therefore reusable only after that ring has been drained or
+  replaced.
+- **Remaining risk.** If the failed driver reads its own completion ring,
+  it can report an unfinished command, and that command's I/O address is
+  reused (`forged_completion`). *Inference:* trusted code must read
+  completions from a ring that only the device and the runtime can write.
+  The driver must be unable to write it directly or through a descriptor
+  that names the ring's addresses. Where the host cannot establish that,
+  address reuse must not depend on the driver's reports. Every I/O address
+  its commands may name then stays out of use from submission until trusted
+  reset evidence. Quarantine that starts when the failure is detected is too
+  late for a command reported falsely before detection. The cost is the
+  address ranges named by outstanding descriptors across all queues, not
+  one address per command. Any stale DMA then faults in the IOMMU instead
+  of landing in a new buffer.
+
+### Verdict per device, native ownership
+
+Here Tembrafo owns the IOMMU, interrupt remapping and the in-flight table.
+Each driver runs in its own protection domain with its own IOMMU domain, and
+ATS stays disabled (`DTE[I] = 0`). The old frame column applies to all three
+devices only if Tembrafo's own AMD IOMMU code invalidates correctly and
+leaves the device's `EX` bit clear, so no exclusion range bypasses it.
+
+Separate domains also assume that each device is alone in its IOMMU group.
+Linux's VFIO treats the group as "the minimum granularity that must be used
+to ensure secure user access" ([device findings](device-recovery.md#amd-iommu-releasing-frames-and-fencing-a-device)).
+The workstation's groups are unobserved. The I225-V sits behind the chipset
+with a USB and a SATA controller, and the GPU has a second, audio function.
+*Inference:* devices that share a group are fenced and recovered together.
+Frame release still holds for the fenced group, but the two right-hand
+columns then describe the whole group rather than one function.
+
+| Device | Old frame released | Queue or I/O address reused | Unaffected clients restored |
+| --- | --- | --- | --- |
+| NVMe SSD (SN850) | Resolved: after invalidation and `COMPLETION_WAIT` | Resolved while the controller responds. A consumed completion frees its key. A successful Delete I/O Submission Queue frees the queue's keys once the host has drained the entries posted to its completion queue before the deletion completed, or deleted that queue too (NVMe §5.3.4). `CSTS.RDY = 0` after a Controller Level Reset frees all I/O queues. For an unresponsive controller, NVMe over PCIe requires FLR support (NVMe-PCIe Figure 50), and FLR starts a Controller Level Reset (NVMe-PCIe §3.3). Whether this function completes an FLR during the failure is unobserved, and the PCIe specification is unread. Quarantine the addresses meanwhile. | Partly (*inference*, applying NVMe §9.6.3's retry classes). After a Controller Level Reset ends processing of the original commands, the runtime can resubmit reads (Unrestricted Retry). It can resubmit a write (Delayed Retry) only with the original payload kept and no later write to the same blocks completed in between. Non-idempotent commands (State-Dependent Retry) return an uncertain outcome to the client. Completions are unordered (NVMe §3.1), so the runtime keeps client-visible order. |
+| NIC (I225-V) | Resolved, as for the SSD | Unresolved. Intel keeps the register-level documents behind restricted access. Intel's driver disables a queue without waiting, and resets the device even when its master-disable handshake times out. Quarantine the addresses. | Yes, with lost packets (*inference*), if the network stack lives outside the driver |
+| GPU (RTX 3070 Ti) | Resolved for system memory, as for the SSD. Video memory is outside the IOMMU's reach. | Unresolved. There is no public channel-completion or reset contract, and NVIDIA's reset "is not guaranteed to work in all cases". | Not after an adapter-wide reset: Windows purges all video memory, and every client recreates its device. Since WDDM 1.2 an engine reset can leave other clients' devices working unless it escalates (*inference*), and Vulkan's lost state belongs to one logical device. Whether the RTX 3070 Ti recovers from a narrower failure without loss to other clients is unresolved. |
+
+Trusted host code in this model (*inference*):
+
+- **IOMMU.** Tembrafo's own AMD IOMMU code: device table, page tables,
+  invalidation and interrupt remapping. seL4 has no AMD IOMMU driver.
+- **Completions.** The in-flight table, the completion reader and a
+  completion ring that no driver can write.
+- **Descriptors.** A builder or checker for device descriptors, if clients
+  that share a device must stay apart. The IOMMU domain belongs to the
+  device, so a driver can aim one client's command at another client's
+  mapped buffer, or at the completion ring. The NVMe submission entry is
+  standard. The I225-V's format is known only from Intel's driver code. A
+  GPU's command streams use addresses that its own MMU translates, so GPU
+  client separation stays with the GPU driver and firmware.
+- **Configuration space.** Mediation of BARs, MSI-X, bus mastering, FLR
+  and ATS enable.
+- **Platform.** Reset sequencing and ACPI: the IVRS table, PCIe and power
+  methods.
+
+### Native ownership against a driver VM
+
+The same failure: the driver, or the VM running it, fails with DMA
+outstanding. Rows marked *inference* are this project's reasoning. The others
+cite the [findings](device-recovery.md).
+
+| Step | Native driver | Driver VM |
+| --- | --- | --- |
+| Stop the driver's CPU writes | Kill its process | Stop the VM's virtual CPUs |
+| Fence DMA and interrupts | Keep `V` and `IV` set. Clear `IR`, `IW` and `I`. Set `IntCtl = 00b` and clear `Lint0Pass`, `Lint1Pass`, `NMIPass`, `INITPass` and `EIntPass`. Invalidate the device table entry and the domain's pages, then `COMPLETION_WAIT`. SMI has no pass bit, and only the optional SMI filter can block it (AMD Tables 9–10, §1.3.10). | The same. The domain maps all of the VM's memory. |
+| Client frames the device can reach (*inference*) | Those mapped into the device's domain | None if requests are copied into VM memory, otherwise as native |
+| Completion identity read by trusted code | Device-specific: NVMe entries, NIC descriptors, GPU fences | The used-ring `id` of a split virtqueue (virtio §2.7.8) or the Buffer ID of a packed one (§2.8). With `VIRTIO_F_IN_ORDER`, one entry retires a whole batch (§§2.7.9, 2.8.8), so the host must count batches rather than retire one request per entry. The failed VM wrote these entries, so they are no more trustworthy than a native driver's report. |
+| Reset evidence | Device-specific, gathered by the host | The same. The guest's own evidence is not trusted. |
+| Restoring clients (*inference*) | The runtime resubmits retry-safe commands from its in-flight table and reports the others as uncertain, as in the NVMe row above | The host resubmits retry-safe virtio requests to the restarted VM, after an unmeasured restart |
+| Host services (*inference*) | IOMMU, interrupt remapping, configuration mediation, ACPI, power, reset | All of these, plus a hypervisor with nested paging, interrupt posting into the guest (AMD §2.2.8), virtual devices and guest firmware |
+
+**Verdict (*inference*).** Neither model changes the device rows above. A
+driver VM still needs device-specific reset evidence on the host, and the
+GPU stays unresolved in both. The driver VM's gains are a device-independent
+request interface towards clients, client frames kept out of the device's
+reach by copying, and reuse of existing drivers, which is I15's portability
+goal. Its costs are a hypervisor and a VM restart time not yet measured. For
+the NVMe SSD, native ownership can establish both conditions from the public
+specifications, with replay limited to retry-safe commands. For the I225-V
+and the RTX 3070 Ti, a driver VM would reuse the vendor drivers but gives no
+stronger recovery guarantee.
+
+Open items from this step:
+
+- **Unobserved capabilities.** On the Linux setup, observe ATS, ACS, FLR
+  and the IOMMU groups. The I225-V shares a chipset path with the USB and
+  SATA controllers, and the GPU has an audio function
+  ([topology](../../environment.md#pci-topology-and-dma-isolation)). The
+  groups decide whether a driver failure is contained to one device.
+- **Strict invalidation cost.** Measure what invalidation costs on the
+  workstation. On x86, Linux defaults to lazy invalidation, which lets
+  devices reach unmapped memory for a time. *Inference:* long-lived
+  mappings per client keep invalidations off the per-request path, so
+  strict invalidation is needed only when a frame changes owner.
+- **The I225 register manual.** Intel's support staff state that the
+  register details are in the I225/I226 Software User Manual, shared through
+  Intel Premier Support on a business justification. The datasheet,
+  document 596659, needs premium access to Intel's documentation center
+  ([Intel findings](device-recovery.md#intel-i225-v)). The NIC verdict needs
+  the condition under which a cleared queue-enable bit or a set
+  `GIO_MASTER_DISABLE` means the device has stopped DMA. It stays open until
+  that wording is available.
+- **GPU engine reset.** Whether NVIDIA's driver resets single engines, and
+  which clients a narrower failure affects.
+- **Driver VM restart time and client replay.** Both remain unmeasured.
+
 ## Open questions for the next steps
 
 - **Workstation boundary probe:** On Tembrafo's Ryzen 7 5800X3D (rather than
@@ -332,14 +475,12 @@ device:
   specification or silicon on 2026-12-03. If ChkTag ships, could tagging
   protect a Rust kernel's unsafe core or hostile applications' heaps?
   [Tagging map entry](cheri.md#hardware-memory-tagging-map-entry)
-- **Driver containment and recovery (I15, R08):** How does extending
-  [experiments/revocation/model.rs](../../experiments/revocation/model.rs) to
-  close `drop_in_flight` and `wrong_region` map onto PCIe Function Level
-  Reset (FLR), IOMMU IOTLB invalidation latency, and driver-VM recovery for
-  the workstation's NVMe, NIC and RTX 3070 Ti? R05, R06 and R09 add two
-  candidate fixes to test: children-before-reclamation and per-submission
-  completion matching. For each device, ask separately when the old frame
-  may be released and when a queue or I/O address may be reused.
+- **Driver containment and recovery (I15, R08):** *Answered 2026-12-04*
+  for the model and the published evidence; see
+  [driver containment and recovery](#driver-containment-and-recovery-i15-r08).
+  Still open: ATS, ACS, FLR and IOMMU groups on the workstation's devices,
+  the cost of strict IOMMU invalidation, the I225-V's queue semantics, GPU
+  engine reset, and driver-VM restart time.
 
 ## Open owner questions
 

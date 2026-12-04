@@ -148,6 +148,22 @@ asynchronous I/O on revoked memory, so every revocation needs an inventory
 of the queues and devices that may still hold a reference.
 [Isolation bearing on revocation](research/isolation/application.md#bearing-on-the-revocation-model)
 
+The [containment model](experiments/revocation/README.md#containment-extension-i15-r08)
+tested both fixes on 2026-12-04, and they close both gaps in the model with
+one refinement. Only the removal of a device mapping, through IOMMU
+invalidation and a finished `COMPLETION_WAIT`, releases a frame. Completions
+and resets only free keys, queues and I/O addresses. A completion must match
+the device's key, a generation in the command identifier and the current
+epoch of its completion ring. A key is reusable only once no older
+completion carrying it can arrive. A deleted submission queue's keys become
+reusable only once its completion ring has been drained or replaced. The
+remaining risk is a failed driver that reports an unfinished command as
+complete. Trusted code must read completions from a ring the driver cannot
+write. Otherwise every I/O address the driver's commands may name stays
+quarantined from submission until a documented reset. A review of the same
+day found further model gaps, which the next step is to close.
+[Driver containment and recovery](research/isolation/application.md#driver-containment-and-recovery-i15-r08)
+
 ## Isolation boundaries and the unsafe core
 
 **Proposed boundary split (R05–R10).** The three Rust systems separate
@@ -195,7 +211,18 @@ Singularity, seL4 and CHERI test each of them
   on x86, SMMUv2 on Arm) is unverified, and it has no AMD IOMMU driver, and
   CHERI still needs an IOMMU. On the AMD workstation the
   IOMMU code will be Tembrafo's own trusted code unless a host OS keeps
-  ownership of the IOMMU.
+  ownership of the IOMMU. The driver containment step of 2026-12-04 found
+  that frame release needs no device evidence once ATS is disabled, while
+  queue and I/O address reuse does. Public evidence settles reuse for the
+  NVMe SSD only, and replay there only for retry-safe commands. The I225-V
+  and the RTX 3070 Ti stay unresolved under native ownership and in a
+  driver VM alike. An adapter-wide GPU reset loses every client's device,
+  and whether narrower GPU failures spare other clients is unresolved.
+  Independent recovery also assumes each device is alone in its IOMMU
+  group, which is unobserved. A driver VM adds driver reuse and copy
+  isolation of client frames, at the cost of a hypervisor, but no stronger
+  recovery guarantee.
+  [Containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08)
 
 ## GPU ownership and task placement
 
