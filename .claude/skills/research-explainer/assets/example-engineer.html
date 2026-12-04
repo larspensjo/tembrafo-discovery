@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Isolation Foundations for Engineers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE engineer explainer for a programmer colleague: precise, mechanism first, every claim scoped
+   IDEA a systems paper's figures pages: the path a load, a store and a DMA write take into memory
+   PICTURE two roads into physical memory: the CPU road with three checkpoints, the device road with one pink gate
+   COLOUR series palette: ice ground, deep ink, paper bands, one hot pink for the open DMA problem
+   TYPE Space Grotesk for headings + Inter for text, as in the series
+   LAYOUT title and lead across the top, the two-road diagram full width beneath; then one band per system, decisions, next step; on a phone everything stacks and wide diagrams scroll */
+:root{color-scheme:light dark;
+--bg:light-dark(#dff1f7,#06222e);
+--ink:light-dark(#06222e,#e3f2f8);
+--muted:light-dark(#34566a,#a9c6d2);
+--paper:light-dark(#ffffff,#0a2b38);
+--rule:light-dark(#c9dde5,#1d4555);
+--soft:light-dark(#bcdfeb,#0c2f3e);
+--struct:light-dark(#06222e,#164c61);
+--room:light-dark(#f7fcfe,#0f3b4d);
+--card:light-dark(#ffffff,#0a2b38);
+--t1:light-dark(#2b8fb3,#6cc3df);
+--t2:light-dark(#0f5f7a,#a5dcee);
+--t3:light-dark(#5fb2cc,#3f9fbf);
+--pink:#ff2e7e;
+--pinkink:light-dark(#c4105a,#ff7aab);
+--deep:light-dark(#06222e,#0b3546);
+--ondeep:#e3f2f8;
+--ondeepmuted:#a9c6d2}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0 0 .45em}
+h1{font-size:clamp(32px,5vw,52px);max-width:22ch}
+h2{font-size:clamp(26px,3.2vw,36px);max-width:30ch}
+h3{font-size:22px;margin:1.2em 0 .35em}
+p,ul{margin:0 0 1em;max-width:70ch}
+li{margin-bottom:.4em}
+a{color:var(--pinkink);text-underline-offset:2px}
+code{font-size:.9em;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin-inline:auto}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.top{padding-bottom:clamp(12px,2vw,24px)}
+.lead{font-size:clamp(17px,1.7vw,20px);max-width:68ch;margin:0}
+.alt{background:var(--paper)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,64px)}
+figure{margin:0}
+figcaption{font-size:15px;line-height:1.5;color:var(--muted);max-width:76ch;padding-top:10px}
+.dg{overflow-x:auto}
+.dg svg{display:block;width:100%;height:auto;min-width:560px}
+.hero .dg svg{min-width:640px}
+.figrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,3vw,48px);align-items:start;padding-block:12px 28px;border-top:1px solid var(--rule)}
+.figrow figure{position:sticky;top:24px}
+.ev{display:inline-block;font-size:13px;font-weight:600;line-height:1.4;padding:1px 8px;border-radius:9px;border:1px solid var(--rule);color:var(--muted);vertical-align:2px;white-space:nowrap}
+.ev.dec{border-color:var(--ink);color:var(--ink)}
+.ev.pro{border-color:var(--pinkink);color:var(--pinkink)}
+.catch{color:var(--pinkink);font-weight:600}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--rule)}
+th{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;font-size:16px}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.num{max-width:640px;margin-bottom:1em}
+.decide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,48px)}
+.decide>div{background:var(--paper);padding:clamp(18px,2.4vw,30px);border-radius:6px}
+.decide h3{margin-top:0}
+.q{font-size:16px;border-left:3px solid var(--ink);padding-left:14px;margin-left:0}
+.small{font-size:15px;color:var(--muted)}
+.deep{background:var(--deep);color:var(--ondeep)}
+.deep a{color:#ff7aab}
+.deep p{max-width:72ch}
+footer{padding:22px max(5vw,16px) 40px;font-size:14px;color:var(--muted)}
+footer p{max-width:86ch;margin:0}
+svg text{font-family:Inter,system-ui,sans-serif;fill:currentColor}
+.ttl{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:17px;font-weight:700}
+.lbl{font-size:15px;font-weight:600}
+.sm{font-size:13px}
+.mu{fill:var(--muted)}
+.st{fill:var(--struct)}
+.rm{fill:var(--room)}
+.sf{fill:var(--soft)}
+.cd{fill:var(--card);stroke:var(--ink);stroke-width:2}
+.cdd{fill:none;stroke:var(--ink);stroke-width:2;stroke-dasharray:6 5}
+.ln{stroke:var(--ink);stroke-width:2.5;fill:none;stroke-linecap:round}
+.pk{fill:var(--pink)}
+.pkt{fill:var(--pinkink)}
+.pks{stroke:var(--pink);fill:none;stroke-linecap:round;stroke-linejoin:round}
+.b1{fill:var(--t1)}.b2{fill:var(--t2)}.b3{fill:var(--t3)}
+@media(max-width:900px){
+.decide,.cols,.figrow{grid-template-columns:minmax(0,1fr)}
+.figrow figure{position:static}}
+@media(max-width:600px){
+body{font-size:16px}
+table{font-size:13px}
+th,td{padding:6px 4px}
+.stack thead{display:none}
+.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}
+.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}
+.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;font-weight:600}}
+</style>
+</head>
+<body>
+
+<header class="band top">
+<div class="wrap">
+<h1>Where program isolation stops</h1>
+<p class="lead">This round of my OS project studied three classic answers to isolating code. Singularity verifies programs before they run, seL4 proves its kernel correct, and CHERI checks every pointer in hardware. Each moves the check somewhere else, and each guarantee is narrower than its headline once you read the scope. None of them governs a device writing into memory by DMA. So Tembrafo will keep hardware address spaces for every app, test its kernel's permission rules rather than prove them for now, and, if I confirm the proposal, study next exactly when a failed driver's DMA memory is safe to reuse.</p>
+</div>
+</header>
+
+<section class="band hero" style="padding-top:0">
+<figure class="wrap">
+<div class="dg">
+<svg viewBox="0 0 900 390" role="img" aria-label="Two roads into physical memory. On the CPU road, application code passes three checkpoints: Singularity's install-time verifier and compiler, CHERI's capability check on every load and store, and the MMU page tables, which seL4 and CHERI keep and Singularity made optional. On the device road, an NVMe drive, network card or GPU writes by DMA through a single pink gate, the IOMMU.">
+<defs>
+<marker id="ha" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" style="fill:var(--ink)"/></marker>
+<marker id="hp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" class="pk"/></marker>
+</defs>
+<text class="ttl" x="20" y="28">CPU road: loads, stores, calls</text>
+<text class="lbl" x="820" y="28" text-anchor="middle">Physical memory</text>
+<rect class="st" x="760" y="40" width="120" height="310" rx="3"/>
+<rect class="rm" x="772" y="52" width="96" height="48"/><rect class="rm" x="772" y="112" width="96" height="48"/><rect class="rm" x="772" y="172" width="96" height="48"/><rect class="rm" x="772" y="232" width="96" height="48"/><rect class="rm" x="772" y="292" width="96" height="48"/>
+<rect class="cd" x="20" y="100" width="110" height="54" rx="8"/>
+<text class="lbl" x="75" y="132" text-anchor="middle">App code</text>
+<path class="ln" d="M130 127H752" marker-end="url(#ha)"/>
+<rect class="st" x="243" y="92" width="14" height="70" rx="2"/>
+<rect class="st" x="423" y="92" width="14" height="70" rx="2"/>
+<rect class="st" x="603" y="92" width="14" height="70" rx="2"/>
+<text class="lbl" x="250" y="80" text-anchor="middle">Verifier + compiler</text>
+<text class="lbl" x="430" y="80" text-anchor="middle">Capability check</text>
+<text class="lbl" x="610" y="80" text-anchor="middle">MMU page tables</text>
+<text class="sm mu" x="250" y="182" text-anchor="middle">Singularity, once,</text>
+<text class="sm mu" x="250" y="198" text-anchor="middle">at install</text>
+<text class="sm mu" x="430" y="182" text-anchor="middle">CHERI, every</text>
+<text class="sm mu" x="430" y="198" text-anchor="middle">load and store</text>
+<text class="sm mu" x="610" y="182" text-anchor="middle">seL4 and CHERI keep it;</text>
+<text class="sm mu" x="610" y="198" text-anchor="middle">optional in Singularity</text>
+<path d="M20 228H740" style="stroke:var(--rule);stroke-width:2;stroke-dasharray:4 6"/>
+<text class="ttl" x="20" y="262">Device road: DMA</text>
+<rect class="cd" x="20" y="282" width="110" height="54" rx="8"/>
+<text class="sm" x="75" y="305" text-anchor="middle" style="font-weight:600">NVMe, NIC,</text>
+<text class="sm" x="75" y="322" text-anchor="middle" style="font-weight:600">GPU</text>
+<path class="pks" d="M130 309H752" style="stroke-width:4" marker-end="url(#hp)"/>
+<text class="sm" x="370" y="296" text-anchor="middle">no verifier, no capability check, no proof</text>
+<rect class="pk" x="603" y="276" width="14" height="66" rx="2"/>
+<text class="lbl pkt" x="610" y="362" text-anchor="middle">IOMMU</text>
+<text class="sm mu" x="610" y="380" text-anchor="middle">AMD: no seL4 driver</text>
+</svg>
+</div>
+<figcaption>Programs reach physical memory through the CPU, where Singularity, CHERI and the MMU each put a check, and seL4 proves the kernel that programs the MMU. Devices reach it by direct memory access (DMA), where the only gate is the IOMMU, the chipset's page table for device addresses. In pink: the road all three designs leave open.</figcaption>
+</figure>
+</section>
+
+<section class="band alt">
+<div class="wrap cols">
+<div>
+<h2>What I'm building</h2>
+<p>Tembrafo is an operating system I'm designing for my workstation: a Ryzen 7 5800X3D, an RTX 3070 Ti, a WD_BLACK SN850 NVMe SSD and an Intel I225-V network card. Nothing runs yet. I'm in the research phase: an AI agent reads the primary papers, specifications and source code, I read the results and decide, and each decision goes into a log with its limits and the evidence behind it. The kernel will be written in Rust.</p>
+<p>The threat model frames everything below. Applications are treated as potentially hostile, drivers as potentially faulty. Kernel and device firmware are provisionally trusted; malicious devices are out of scope.</p>
+</div>
+<div>
+<h2>The bug Rust's type checker accepts</h2>
+<p>The previous round (Theseus, RedLeaf and Asterinas, three Rust research kernels) left me a small Rust model of a buffer region shared with a device. The compiler rejects revoking a region while a CPU borrow is live (E0502) and consuming a completion twice (E0382). It accepts two real bugs:</p>
+<ul>
+<li><code>drop_in_flight</code>: dropping a region while a device request is outstanding, which frees memory the device can still write.</li>
+<li><code>wrong_region</code>: delivering region A's completion to region B, after which B can be discarded with its own request still outstanding.</li>
+</ul>
+<p>A device's lifetime is not a Rust lifetime, and since safe Rust allows <code>mem::forget</code>, no fix can rely on a destructor running. This round asked what the older foundations say about that, about hostile apps, and about kernel assurance.</p>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Singularity: verify at install, then drop the walls</h2>
+<p><span class="ev">published</span> Microsoft Research's Singularity (from 2003) ran software-isolated processes (SIPs) in one address space, in the fastest configuration with the kernel in ring 0. Programs shipped as MSIL bytecode. At install, the system verified type and memory safety, the absence of privileged instructions and conformance to channel contracts, then compiled it to native code with its own Bartok compiler. SIPs loaded no code at run time and talked only over channels whose contracts are verifier-checked state machines; message blocks lived in an exchange heap with a single owner, so sending is a move, not a copy. Drivers declared their I/O ranges, interrupts and DMA channels in a manifest the kernel checked for exclusive assignment (<a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/osr2007_rethinkingsoftwarestack.pdf">Hunt and Larus, OSR 2007</a>)</p>
+<p>The payoff is cheap crossings. <a href="https://research.cs.wisc.edu/areas/os/Seminar/papers/Deconstructing_Process_Isolation_final.pdf">Aiken et al. (MSPC 2006)</a> measured, on a 1.8&nbsp;GHz Athlon 64 3000+ from 2006 with no tagged TLB:</p>
+<div class="scroll num">
+<table>
+<thead><tr><th>Configuration (cycles)</th><th class="n">ABI call</th><th class="n">1-byte message round trip</th></tr></thead>
+<tbody>
+<tr><td>Singularity, SIPs in ring 0, paging off</td><td class="n">80</td><td class="n">1,041</td></tr>
+<tr><td>Singularity, apps share one ring-3 domain</td><td class="n">304</td><td class="n">2,580</td></tr>
+<tr><td>Linux 2.6.11</td><td class="n">437</td><td class="n">5,797</td></tr>
+<tr><td>Windows XP SP2</td><td class="n">627</td><td class="n">6,344</td></tr>
+<tr><td>FreeBSD 5.3</td><td class="n">878</td><td class="n">13,304</td></tr>
+</tbody>
+</table>
+</div>
+<p>On WebFiles, which replays SPECweb99 file reads through a client, a file system and a disk-driver process, ring-3 walls cost 33.0% more cycles (one shared domain) and 37.7% (one domain each) against SIPs with paging off, or 25.1% and 29.6% against SIPs with paging on. The paged comparison matters for me, since Tembrafo keeps paging anyway. The language's bounds, null and cast checks cost only 4.7% on the same benchmark.</p>
+<p><span class="catch">The catch.</span> "Currently, we trust that Bartok correctly generates safe code," the authors wrote. The trusted base also held the runtime and the garbage collector, alone 48% of the kernel's unsafe code. All untrusted code had to be verifiable MSIL, which made porting C++ impractical. DMA was "the only unsafe aspect of the driver-device interface". The authors added optional MMU protection domains as defence in depth. And the CPU had no tagged TLBs; <span class="ev">hypothesis</span> with PCID the walls may cost less, so the figures call for a local measurement.</p>
+<h3>What later work says about language isolation</h3>
+<p><span class="ev">published</span> One compiler bug opens every program at once: <a href="https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-ff4p-7xrq-q5r8">Cranelift's CVE-2023-26489</a> let WebAssembly guests read and write outside their sandbox through a wrong x86-64 addressing mode, and the <code>cve-rs</code> crate gets memory errors out of safe Rust through a rustc soundness bug. <a href="https://arxiv.org/abs/1902.05178">V8's authors concluded in 2019</a> that speculative execution lets untrusted code read all memory in its address space, and moved Chrome to process isolation. <a href="https://www.usenix.org/conference/usenixsecurity21/presentation/narayan">Swivel (2021)</a> later hardened WebAssembly against Spectre, assuming a correct compiler and runtime, mostly with hyperthreading off and memory-subsystem attacks out of scope; its deterministic variant was 3.3&ndash;86.1% slower than unhardened Lucet on part of SPEC CPU2006.</p>
+<p><span class="ev">inference</span> Language isolation keeps integrity only while the compiler or an output checker is correct, and whether programs sharing an address space can keep secrets from each other on my CPU is unestablished.</p>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>seL4: a real proof, scoped to a configuration</h2>
+<p><span class="ev">published</span> seL4 is an L4-family microkernel. Every kernel object is reached through a capability, an unforgeable token naming an object and the rights to it, held in kernel-managed storage and checked on each system call. A derivation tree records how capabilities were derived (<code>Mint</code>, <code>Copy</code>, <code>Retype</code>), and <code>Revoke</code> deletes every child. Memory starts as untyped regions that user code retypes into objects; drivers run at user level.</p>
+<p>The headline proof is functional correctness by refinement: every behaviour of the C implementation is one the abstract specification allows, so under the proof's assumptions the kernel never crashes and never hits undefined behaviour (<a href="https://trustworthy.systems/publications/nicta_full_text/7371.pdf">the seL4 TOCS 2014 paper</a>). Separate theorems prove integrity (bounds on what a subject can change), authority confinement (authority never exceeds a policy graph) and confidentiality between domain-scheduler partitions.</p>
+<p>The proof covers the C code of a <a href="https://docs.sel4.systems/projects/sel4/verified-configurations">verified configuration</a>. It assumes about 340 lines of assembly, about 1,200 lines of boot code, cache and TLB management, the hardware, and "that the CPU and MMU are the only devices that access memory directly". On x86-64, the verified build has only "C-level functional correctness, no fast path", on one core, with the IOMMU and VT-x excluded. Integrity, authority confinement and confidentiality are proved only for the non-hypervisor 32-bit Arm, 64-bit Arm and 64-bit RISC-V configurations.</p>
+<p>The boundary matters. The <a href="https://docs.sel4.systems/releases/sel4/17.0.0">17.0.0 release notes</a> (2026-10-30) fix an x86 kernel crash "triggered by any thread" that affected verified configurations, because entry code and hardware behaviour lie outside the proof. On unverified IOMMU configurations, VT-d unmap "did not invalidate the IOMMU caches correctly": "Devices could keep DMA access to unmapped and reallocated memory."</p>
+<p><span class="catch">The catch, for my machine.</span> seL4 supports device translation through Intel VT-d on x86 and an Arm SMMUv2 interface, neither verified, and has no AMD IOMMU driver. AMD-V is not supported either (<a href="https://docs.sel4.systems/projects/microkit/manual/2.4.0/">Microkit manual</a>). On my Ryzen it could isolate neither DMA nor driver VMs, and only the single-core C-level proof applies. The cost is the other catch: the 2009 proof covered 8,700 lines of C and took about 20 person-years, 11 of them seL4-specific; adding reply capabilities later cost "17% of the original proof effort".</p>
+<p><span class="ev">published</span> The TOCS authors sorted the proof's invariants into low-level memory, typing, data-structure and algorithmic, and judged that a type-safe language could cover part of the first two. The algorithmic ones took most of the effort: safe deletion through the derivation tree, or the rule that a reply capability implies a waiting caller. <span class="ev">inference</span> A Rust kernel bounds memory safety, not the correctness of who holds what authority.</p>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>CHERI: the check moves into every pointer</h2>
+<p><span class="ev">published</span> CHERI extends an instruction set so that pointers become 128-bit hardware capabilities: a 64-bit address plus permissions, compressed bounds and an object type for sealing (<a href="https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-987.pdf">CHERI ISA v9</a>). Every capability-sized word in memory and registers carries a hidden tag bit, and an ordinary data store to that word clears it, so a capability can only be derived from another valid one. Ordinary instructions can only narrow bounds and drop permissions. Sealing turns a capability into an opaque token, which gives compartments cheap object-capability calls. CHERI capabilities work within an address space, unlike seL4's, which the kernel holds and checks on system calls; the MMU stays.</p>
+<p>On a 100&nbsp;MHz CHERI-MIPS FPGA, a compartment call through <code>libcheri</code> cost 632 cycles against about 41,000 for a process-based sandbox (<a href="https://www.cl.cam.ac.uk/research/security/ctsrd/pdfs/201505-oakland2015-cheri-compartmentalization.pdf">the CHERI S&amp;P 2015 paper</a>). For Arm's Morello prototype design, a 2023 Cambridge report measured 28.01% geometric-mean overhead for spatial safety on SPECint 2006 against non-capability code, 14.97% with a benchmark ABI and a modelled 1.8&ndash;3.0% for an optimised design, warning that the prototype is not "a good predictor" of production overheads. Hybrid-mode Rust on Morello silicon cost 39%.</p>
+<p>Temporal safety is software. There is no revoke instruction: freed memory waits in quarantine and a sweep clears every capability pointing into it before reuse. With <a href="https://www.microsoft.com/en-us/research/uploads/prod/2024/02/revocation3-paper.pdf">Cornucopia Reloaded (ASPLOS 2024)</a> on Morello, gRPC throughput fell 12.82%, the mean time with application threads stopped per revocation was 0.3&nbsp;ms, yet 99.9th-percentile latency was still about 9.6 times the baseline. The kernel must stop threads, finish or abort system calls, and run bespoke code for each subsystem holding user pointers, including cancelling asynchronous I/O.</p>
+<p><span class="catch">The catch.</span> "Nothing about the CHERI ISA implies that device memory access would be constrained by capabilities." Stripping tags on DMA writes protects the capabilities themselves, not the data they point to, so <a href="https://www.cl.cam.ac.uk/~atm26/pubs/2020cheri-dma.pdf">the CHERI DMA position paper</a> concludes an IOMMU is still needed. And there is no x86 CHERI: CHERI-x86-64 is an unimplemented sketch, and CHERI-RISC-V v1.0 was not yet ratified on 2026-12-03.</p>
+<p><span class="ev">published</span> Memory tagging is the lighter cousin: Arm MTE tags each 16 bytes with 4 bits and detects errors probabilistically; Apple says its variant runs on A19 and M5 chips. x86 ChkTag was announced in 2025, with no specification or silicon found by 2026-12-03. Tagging does not constrain DMA either.</p>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>Side by side</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th></th><th>Singularity</th><th>seL4</th><th>CHERI</th></tr></thead>
+<tbody>
+<tr><td data-l="Boundary"><b>Boundary</b></td><td data-l="Singularity">Software-isolated processes in one address space; optional MMU domains</td><td data-l="seL4">Separate address spaces; kernel capabilities checked on each system call</td><td data-l="CHERI">Hardware capabilities inside an address space; the MMU still separates address spaces</td></tr>
+<tr><td data-l="Guarantee from"><b>Guarantee from</b></td><td data-l="Singularity">Type safety, install-time verification, sealed processes</td><td data-l="seL4">Machine-checked proofs per verified configuration; x86-64 has C-level functional correctness only</td><td data-l="CHERI">ISA enforcement of tags, bounds and permissions; ISA proofs for the CHERI-MIPS model</td></tr>
+<tr><td data-l="Trusted"><b>Trusted</b></td><td data-l="Singularity">Kernel, runtime, garbage collector, Bartok compiler, verifier</td><td data-l="seL4">Assembly, boot code, cache and TLB management, hardware, the compiler where no binary proof exists, DMA-capable drivers</td><td data-l="CHERI">Kernel, allocator and revoker, firmware, the hardware implementation</td></tr>
+<tr><td data-l="Revocation"><b>Revocation</b></td><td data-l="Singularity">None; endpoints close when their owner ends</td><td data-l="seL4"><code>Revoke</code> deletes derived capabilities, preemptibly</td><td data-l="CHERI">Quarantine and sweep by a kernel revoker</td></tr>
+<tr><td data-l="DMA"><b>DMA</b></td><td data-l="Singularity">Unprotected</td><td data-l="seL4">Assumed absent; VT-d and SMMUv2 unverified; no AMD IOMMU</td><td data-l="CHERI">Not constrained by capabilities; IOMMU still needed</td></tr>
+<tr><td data-l="On my PC"><b>On my PC</b></td><td data-l="Singularity">Concluded project, academic-only RDK</td><td data-l="seL4">Boot code accepts AMD CPUs; no AMD IOMMU driver, no AMD-V</td><td data-l="CHERI">No x86 hardware exists</td></tr>
+</tbody>
+</table>
+</div>
+<p class="small" style="margin-top:1em">This round made no local measurements: every number here is published, from hardware older than or different from mine.</p>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>What I decided, and what I left open</h2>
+<div class="decide">
+<div>
+<h3>Safe Rust and tests before proof</h3>
+<p><span class="ev dec">decided 2026-12-03</span></p>
+<p class="q">Build Tembrafo's kernel core in safe Rust around a small, audited <code>unsafe</code> core. Check the permission rules of the capability layer (derivation, delegation, revocation, reuse) with automated randomized grant/revoke tests. Decide later whether to formally prove the permission-tracking part.</p>
+<p><b>Why.</b> I chose it from three options after seeing seL4's proof cost and its x86-64 coverage. seL4's integrity and authority-confinement theorems serve as the specification the tests check.</p>
+<p><b>Limits.</b> Tests check those properties; they do not establish them as theorems. No proof tool is chosen, and DMA is not covered. I revisit if the tests find defects they cannot bound, proof becomes affordable, or the threat model stops trusting the kernel.</p>
+</div>
+<div>
+<h3>Two application paths, hardware walls first</h3>
+<p><span class="ev dec">decided 2026-12-03</span></p>
+<p class="q">Every Tembrafo application can run as ordinary machine code behind hardware walls; this compatibility path is built first and stays available to all apps. Applications use the same interface to the OS whichever isolation they get, so a second path, apps compiled locally from a checked format and run without walls for speed, can be added later for apps the owner selects.</p>
+<p><b>Why.</b> In my words at the time: "This would allow us to get something going quicker. But still allow for max performance for selected apps."</p>
+<p><b>Limits.</b> The wall-less path is a candidate, not a commitment. Its apps would rely on the local compiler or verifier as their wall, and their confidentiality against speculative attacks is unestablished. Whether to build it, its format and where its apps run wait for a boundary probe measuring wall cost on my Ryzen and for the side-channel research (R25).</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>A review the next day sharpened the notes</h2>
+<p>A review of the notes on 2026-12-04 made twelve findings; the notes now carry the fixes. Several shape the next step:</p>
+<ul>
+<li><b>seL4 allocation is not reuse.</b> While objects in an untyped region are live, a further <code>Retype</code> still succeeds by allocating past a watermark. Only when every child is gone does the kernel reset the region and reuse bytes. My planned test would have rejected legal allocations.</li>
+<li><b>A region and a generation do not identify a completion.</b> With two requests outstanding on one region, a duplicate completion for the first could retire the second.</li>
+<li><b>Releasing a frame and reusing an I/O address are different questions</b>, with different evidence.</li>
+<li><b>Formats.</b> A checked format need not exclude C and C++: <a href="https://emscripten.org/docs/introducing_emscripten/about_emscripten.html">Emscripten</a> compiles both to WebAssembly.</li>
+</ul>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Next: when is a failed driver's memory safe to reuse?</h2>
+<p><span class="ev pro">proposed, awaiting my confirmation</span> The next step takes two candidate fixes from this round back to the Rust model's two bugs, then asks the hardware questions for each device.</p>
+
+<div class="figrow">
+<div>
+<h3>Fix 1: in-flight I/O as children of its region</h3>
+<p>seL4 makes whole-region reuse safe with a local check: no derivation-tree children means no live objects, and proved invariants make that check sufficient. The candidate for <code>drop_in_flight</code> copies the shape. The runtime records each outstanding request and device mapping as a child of its buffer region. Discard reclaims the region only when it has no children, and removing a mapping child requires an IOMMU unmap with synchronous invalidation. New submissions to a region with children stay legal.</p>
+</div>
+<figure>
+<div class="dg">
+<svg viewBox="0 0 640 400" role="img" aria-label="Three rows. First, an seL4 untyped region with live objects, where the next Retype is placed at the watermark. Second, the region after Revoke removes every child: empty, zeroed and with the watermark reset. Third, the Tembrafo candidate: a buffer region with an outstanding command and a device mapping as children, so discard is refused while new submissions stay allowed.">
+<text class="lbl" x="20" y="24">1. Children live: Retype allocates at the watermark</text>
+<rect class="cd" x="20" y="38" width="600" height="46" rx="3"/>
+<rect class="b1" x="23" y="41" width="110" height="40"/>
+<rect class="b2" x="135" y="41" width="110" height="40"/>
+<rect class="b3" x="247" y="41" width="70" height="40"/>
+<rect class="cdd" x="324" y="43" width="96" height="36"/>
+<path class="ln" d="M321 30V92" style="stroke-width:3"/>
+<text class="sm mu" x="20" y="108">Objects stay live; the next object (dashed) starts at the watermark</text>
+<text class="lbl" x="20" y="148">2. No children left: region zeroed, watermark reset</text>
+<rect class="cd" x="20" y="162" width="600" height="46" rx="3"/>
+<path class="ln" d="M23 154V216" style="stroke-width:3"/>
+<text class="sm mu" x="20" y="232">Only this case reuses bytes allocated before</text>
+<text class="lbl" x="20" y="272">3. Candidate for Tembrafo: I/O as children</text>
+<rect class="cd" x="20" y="286" width="400" height="40" rx="3"/>
+<text class="sm" x="220" y="311" text-anchor="middle" style="font-weight:600">buffer region</text>
+<path class="ln" d="M110 326V350M320 326V350" style="stroke-width:2"/>
+<rect class="sf" x="30" y="350" width="170" height="36" rx="6"/>
+<text class="sm" x="115" y="373" text-anchor="middle">outstanding command</text>
+<rect class="sf" x="240" y="350" width="170" height="36" rx="6"/>
+<text class="sm" x="325" y="373" text-anchor="middle">IOMMU mapping</text>
+<text class="lbl pkt" x="450" y="304">discard: refused</text>
+<path class="pks" d="M598 292L612 306M612 292L598 306" style="stroke-width:3.5"/>
+<text class="lbl" x="450" y="340">submit: allowed</text>
+</svg>
+</div>
+<figcaption>seL4 separates allocating from an untyped region (rows 1 and 2) from resetting it. The candidate fix applies the reset rule, not the allocation rule, to buffers a device may still touch.</figcaption>
+</figure>
+</div>
+
+<div class="figrow">
+<div>
+<h3>Fix 2: one completion consumes one submission</h3>
+<p>For <code>wrong_region</code>, the candidate is per-submission matching. The trusted runtime finds the outstanding submission by the key the device reports, for NVMe the submission queue and command identifiers in the completion entry (<a href="https://nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-Revision-2.3-2025.08.01-Ratified.pdf">NVMe Base Specification 2.3</a>). The submission recorded its region and generation when issued, so a late completion cannot pick up a newer generation after the identifier is reused, and a completion matching nothing outstanding is rejected. The model must also say when a key may be reused (after its completion, or after a reset retires the queue) and exercise duplicate, out-of-order and post-reset completions. Neither seL4 nor CHERI would catch a driver that misdelivers a completion between two regions it legitimately holds.</p>
+</div>
+<figure>
+<div class="dg">
+<svg viewBox="0 0 640 270" role="img" aria-label="A completion queue entry for submission queue 1, command 7 is matched to exactly one row of the runtime's in-flight table, which records region A, generation 3, and retires it. A duplicate entry for the same key finds no outstanding row and is rejected, shown in pink.">
+<defs>
+<marker id="m2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" style="fill:var(--ink)"/></marker>
+<marker id="m2p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" class="pk"/></marker>
+</defs>
+<text class="lbl" x="250" y="26">In-flight table (trusted runtime)</text>
+<rect class="cd" x="20" y="44" width="170" height="52" rx="8"/>
+<text class="sm" x="105" y="66" text-anchor="middle" style="font-weight:600">Completion</text>
+<text class="sm" x="105" y="84" text-anchor="middle">SQ 1, command 7</text>
+<rect class="sf" x="250" y="44" width="230" height="40" rx="4"/>
+<text class="sm" x="262" y="69">1, 7: region A, gen 3</text>
+<text class="sm mu" x="470" y="69" text-anchor="end">retired</text>
+<rect class="cd" x="250" y="92" width="230" height="40" rx="4"/>
+<text class="sm" x="262" y="117">1, 8: region A, gen 3</text>
+<rect class="cd" x="250" y="140" width="230" height="40" rx="4"/>
+<text class="sm" x="262" y="165">1, 9: region B, gen 5</text>
+<path class="ln" d="M190 66H244" marker-end="url(#m2)"/>
+<rect class="cd" x="20" y="196" width="170" height="52" rx="8"/>
+<text class="sm" x="105" y="218" text-anchor="middle" style="font-weight:600">Duplicate</text>
+<text class="sm" x="105" y="236" text-anchor="middle">SQ 1, command 7</text>
+<rect class="cdd" x="250" y="204" width="230" height="40" rx="4"/>
+<text class="sm mu" x="365" y="229" text-anchor="middle">no outstanding match</text>
+<path class="pks" d="M190 224H244" style="stroke-width:3" marker-end="url(#m2p)"/>
+<path class="pks" d="M480 224H520" style="stroke-width:3" marker-end="url(#m2p)"/>
+<text class="lbl pkt" x="530" y="229">rejected</text>
+</svg>
+</div>
+<figcaption>Matching on region and generation alone would let the duplicate retire command 8, which also belongs to region A, while its DMA is still outstanding.</figcaption>
+</figure>
+</div>
+
+<div class="figrow">
+<div>
+<h3>Then the hardware: two questions per device</h3>
+<p>For the old frame, the <a href="https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/specifications/48882_IOMMU.pdf">AMD IOMMU specification (rev. 3.05, &sect;2.4.1)</a> gives a procedure: mark the entries not present, issue the page invalidations, and wait for a <code>COMPLETION_WAIT</code> command to finish. After that, "the IOMMU is designed to ensure that there are no transactions in flight anywhere in the system fabric that read or write the invalidated pages." Tearing down a whole domain also requires invalidating the IOTLB of any device that caches translations itself (&sect;2.4.4). Other candidates are command completion and a PCIe function-level reset.</p>
+<p>Reusing a queue or I/O address is harder. A device with queued work can issue DMA again if the same I/O address is remapped, so this needs per-device evidence. The NVMe, PCIe and AMD IOMMU specifications do not define queue-completion semantics for the I225-V or the RTX 3070 Ti, so a device without an available reset or completion contract gets an unresolved verdict. The step also compares native drivers with a driver VM.</p>
+</div>
+<figure>
+<div class="dg">
+<svg viewBox="0 0 660 290" role="img" aria-label="Top lane: releasing an old frame through the AMD IOMMU in three steps, mark entries not present, invalidate pages and device IOTLBs, wait for COMPLETION_WAIT, after which the frame may be freed. Bottom lane: reusing a queue or I/O address, where the NVMe SSD has a specified completion key but the I225-V network card and RTX 3070 Ti are marked with pink question marks.">
+<defs>
+<marker id="m3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" style="fill:var(--ink)"/></marker>
+</defs>
+<text class="lbl" x="20" y="24">Release the old frame (AMD IOMMU)</text>
+<rect class="cd" x="20" y="40" width="140" height="64" rx="6"/>
+<text class="sm" x="90" y="67" text-anchor="middle">1. Mark entries</text>
+<text class="sm" x="90" y="85" text-anchor="middle">not present</text>
+<rect class="cd" x="186" y="40" width="140" height="64" rx="6"/>
+<text class="sm" x="256" y="67" text-anchor="middle">2. Invalidate pages</text>
+<text class="sm" x="256" y="85" text-anchor="middle">and device IOTLBs</text>
+<rect class="cd" x="352" y="40" width="140" height="64" rx="6"/>
+<text class="sm" x="422" y="67" text-anchor="middle">3. COMPLETION_WAIT</text>
+<text class="sm" x="422" y="85" text-anchor="middle">finishes</text>
+<rect class="st" x="518" y="40" width="122" height="64" rx="6"/>
+<text class="sm" x="579" y="67" text-anchor="middle" style="fill:var(--bg);font-weight:600">Frame may</text>
+<text class="sm" x="579" y="85" text-anchor="middle" style="fill:var(--bg);font-weight:600">be freed</text>
+<path class="ln" d="M160 72H180M326 72H346M492 72H512" style="stroke-width:2" marker-end="url(#m3)"/>
+<path d="M20 140H640" style="stroke:var(--rule);stroke-width:2;stroke-dasharray:4 6"/>
+<text class="lbl" x="20" y="176">Reuse the queue or I/O address</text>
+<rect class="cd" x="20" y="194" width="190" height="70" rx="6"/>
+<text class="sm" x="115" y="222" text-anchor="middle" style="font-weight:600">NVMe SSD</text>
+<text class="sm mu" x="115" y="242" text-anchor="middle">spec: queue + command ID</text>
+<rect class="cd" x="235" y="194" width="190" height="70" rx="6"/>
+<text class="sm" x="330" y="222" text-anchor="middle" style="font-weight:600">I225-V NIC</text>
+<text class="lbl pkt" x="330" y="248" text-anchor="middle">?</text>
+<rect class="cd" x="450" y="194" width="190" height="70" rx="6"/>
+<text class="sm" x="545" y="222" text-anchor="middle" style="font-weight:600">RTX 3070 Ti</text>
+<text class="lbl pkt" x="545" y="248" text-anchor="middle">?</text>
+</svg>
+</div>
+<figcaption>The top lane has a specified answer on my platform. Unless a host OS such as Linux keeps the IOMMU, the code that runs it would be Tembrafo's own, unverified and trusted. The bottom lane needs evidence per device, and two of the three may stay unresolved.</figcaption>
+</figure>
+</div>
+</div>
+</section>
+
+<section class="band deep">
+<div class="wrap">
+<h2>The open question</h2>
+<p>The proposed verdict: for each ownership model and device, say whether it can establish when old frames may be released and when queues and I/O addresses may be reused, or mark the device unresolved; then whether unaffected clients recover, and what is left to trusted host code.</p>
+<p>The frame half has a documented procedure. The reuse half does not, at least not for a network card and a GPU whose queue semantics the NVMe, PCIe and IOMMU specifications do not cover. If evidence for those two does not turn up, what is the right home for their drivers: native code inside Tembrafo behind a per-device IOMMU domain, or a driver VM whose host owns the hardware and the trust that comes with it?</p>
+</div>
+</section>
+
+<footer>
+<p>Summarizes my research notes of 3 and 4 December 2026. Every fact comes from the original papers, specifications, manuals and project documentation cited in those notes.</p>
+</footer>
+
+</body>
+</html>

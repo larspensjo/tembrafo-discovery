@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keeping Programs Apart</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday explainer for a curious friend: warm, plain, concrete
+   IDEA the computer as an apartment building, drawn like a picture-book cross-section
+   PICTURE full-bleed building: programs as tenants behind walls, one reaching for a neighbour and stopped
+   COLOUR ice ground, deep ink, one hot pink for what matters; night keeps the building with lit windows
+   TYPE Space Grotesk for headings + Inter for text
+   LAYOUT title and summary across the top, building full width beneath; on a phone title, picture, text */
+:root{color-scheme:light dark;
+--bg:light-dark(#dff1f7,#06222e);
+--skytop:light-dark(#b8e0ee,#021219);
+--ink:light-dark(#06222e,#e3f2f8);
+--muted:light-dark(#34566a,#a9c6d2);
+--paper:light-dark(#ffffff,#0a2b38);
+--rule:light-dark(#c9dde5,#1d4555);
+--soft:light-dark(#bcdfeb,#0c2f3e);
+--struct:light-dark(#06222e,#164c61);
+--side:light-dark(#0e3b4d,#0b3343);
+--room:light-dark(#f7fcfe,#0f3b4d);
+--glass:light-dark(#bfe3ef,#ffd0e0);
+--ground:light-dark(#a9d3e2,#03141b);
+--tree:light-dark(#3f9e78,#1d6650);
+--card:light-dark(#ffffff,#0a2b38);
+--t1:light-dark(#2b8fb3,#6cc3df);
+--t2:light-dark(#0f5f7a,#a5dcee);
+--t3:light-dark(#5fb2cc,#3f9fbf);
+--pink:#ff2e7e;
+--pinkink:light-dark(#c4105a,#ff7aab);
+--deep:light-dark(#06222e,#0b3546);
+--ondeep:#e3f2f8;
+--ondeepmuted:#a9c6d2}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0 0 .45em}
+h1{font-size:clamp(32px,5vw,52px);max-width:20ch}
+h2{font-size:clamp(26px,3.2vw,36px)}
+h3{font-size:24px;margin-bottom:.2em}
+p{margin:0 0 1em;max-width:66ch}
+.wrap{max-width:1240px;margin-inline:auto}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.top{padding-bottom:clamp(16px,2vw,28px)}
+.lead{font-size:clamp(17px,1.7vw,20px);max-width:64ch;margin:0}
+.hero{margin:0}
+.scene{display:block;width:100%;height:clamp(230px,34vw,430px)}
+.hero figcaption{padding-block:12px 0}
+figcaption{font-size:15px;line-height:1.5;color:var(--muted);max-width:72ch}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,64px)}
+.alt{background:var(--paper)}
+.intro{max-width:62ch}
+.exp{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.1fr) minmax(0,1.1fr);gap:clamp(20px,3vw,44px);padding-block:30px;border-top:1px solid var(--rule)}
+.who{color:var(--muted);font-size:15px;margin:0 0 10px}
+.how{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:500;font-size:21px;line-height:1.25;margin:0}
+.tag{font-weight:600;font-size:15px;margin:0 0 4px}
+.catch{color:var(--pinkink)}
+.figrow{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:center;padding-block:4px 34px}
+.figrow svg,.nextgrid svg{display:block;width:100%;height:auto}
+.figrow svg{max-width:580px}
+.decide{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,44px)}
+.decide h3{font-size:22px}
+.deep{background:var(--deep);color:var(--ondeep)}
+.deep figcaption{color:var(--ondeepmuted)}
+.nextgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(24px,4vw,64px);align-items:start}
+.nextgrid figure{margin:0;position:sticky;top:24px}
+.nextgrid svg{max-width:540px}
+footer{padding:22px max(5vw,16px) 40px;font-size:14px;color:var(--muted)}
+footer p{max-width:80ch;margin:0}
+svg text{font-family:Inter,system-ui,sans-serif;fill:currentColor}
+.ttl{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:17px;font-weight:700}
+.lbl{font-size:15px;font-weight:600}
+.st{fill:var(--struct)}
+.sd{fill:var(--side)}
+.rm{fill:var(--room)}
+.gl{fill:var(--glass)}
+.sf{fill:var(--soft)}
+.gr{fill:var(--ground)}
+.tr{fill:var(--tree)}
+.sh{fill:var(--ink);opacity:.13}
+.cd{fill:var(--card);stroke:var(--ink);stroke-width:2}
+.ln{stroke:var(--ink);stroke-width:2.5;fill:none;stroke-linecap:round}
+.pk{fill:var(--pink)}
+.pks{stroke:var(--pink);fill:none;stroke-linecap:round;stroke-linejoin:round}
+.rb{fill:#dff1f7}
+.eye{fill:#06222e}
+.bth{fill:#2f6276}
+.bd{fill:#a9cfdc}
+.rm2{fill:#0f4257}
+.dl{stroke:var(--ondeep);opacity:.45;stroke-width:2}
+@media(max-width:900px){
+.exp{grid-template-columns:repeat(2,minmax(0,1fr))}
+.exp>.name{grid-column:1/-1}
+.decide{grid-template-columns:minmax(0,1fr)}
+.nextgrid figure{position:static}}
+@media(max-width:600px){
+body{font-size:16px}
+.cols,.exp,.figrow,.nextgrid{grid-template-columns:minmax(0,1fr)}
+.how{font-size:19px}}
+</style>
+</head>
+<body>
+
+<header class="band top">
+<div class="wrap">
+<h1>How my operating system will keep programs apart</h1>
+<p class="lead">This round of my project went into one question: how do you stop programs on a computer from spying on or wrecking each other? I studied three famous attempts to answer it. The old method, walls built into the processor, is still the best starting point for my system. None of the three solved the hardest part: devices that write straight into memory on their own. That is what I plan to study next.</p>
+</div>
+</header>
+
+<figure class="hero">
+<svg class="scene" viewBox="0 0 1200 440" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A computer drawn as an apartment building: each program is a tenant in its own walled apartment, and one tenant reaching for a neighbour's apartment is stopped by the wall.">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--skytop)"/><stop offset="1" style="stop-color:var(--bg)"/></linearGradient>
+<g id="p"><circle cx="0" cy="-37" r="8"/><path d="M-11 0V-19Q-11-28 0-28Q11-28 11-19V0Z"/></g>
+<g id="win"><rect class="gl" x="0" y="0" width="40" height="30" rx="2"/><path class="ln" d="M20 0V30M0 15H40" style="stroke:var(--struct);stroke-width:2"/></g>
+<g id="sofa"><rect class="sd" x="0" y="0" width="46" height="16" rx="5"/><rect class="sd" x="-4" y="6" width="8" height="12" rx="3"/><rect class="sd" x="42" y="6" width="8" height="12" rx="3"/></g>
+<g id="desk"><rect class="sd" x="0" y="0" width="42" height="5" rx="1"/><rect class="sd" x="4" y="5" width="4" height="21"/><rect class="sd" x="34" y="5" width="4" height="21"/><rect class="gl" x="10" y="-18" width="22" height="15" rx="2"/></g>
+</defs>
+<rect width="1200" height="440" fill="url(#sky)"/>
+<g class="sf">
+<rect x="30" y="250" width="70" height="150"/><rect x="110" y="205" width="92" height="195"/><rect x="212" y="268" width="62" height="132"/>
+<rect x="930" y="228" width="80" height="172"/><rect x="1020" y="186" width="74" height="214"/><rect x="1104" y="258" width="86" height="142"/>
+</g>
+<rect class="gr" x="0" y="400" width="1200" height="40"/>
+<polygon class="sh" points="870,400 1030,440 870,440"/>
+<rect class="sd" x="262" y="362" width="9" height="38"/><circle class="tr" cx="266" cy="350" r="30"/><circle class="tr" cx="250" cy="366" r="18"/>
+<rect class="sd" x="956" y="356" width="9" height="44"/><circle class="tr" cx="960" cy="340" r="34"/><circle class="tr" cx="982" cy="362" r="20"/>
+<polygon class="sd" points="870,86 900,102 900,400 870,400"/>
+<rect class="st" x="770" y="42" width="46" height="30" rx="4"/>
+<rect class="st" x="316" y="70" width="568" height="18" rx="3"/>
+<rect class="st" x="330" y="86" width="540" height="314"/>
+<g>
+<rect class="rm" x="342" y="98" width="164" height="84"/><rect class="rm" x="518" y="98" width="164" height="84"/><rect class="rm" x="694" y="98" width="164" height="84"/>
+<rect class="rm" x="342" y="194" width="164" height="84"/><rect class="rm" x="518" y="194" width="164" height="84"/><rect class="rm" x="694" y="194" width="164" height="84"/>
+<rect class="rm" x="342" y="290" width="164" height="84"/><rect class="rm" x="518" y="290" width="164" height="84"/><rect class="rm" x="694" y="290" width="164" height="84"/>
+</g>
+<use href="#win" x="358" y="110"/><use href="#win" x="620" y="110"/><use href="#win" x="800" y="110"/>
+<use href="#win" x="450" y="206"/><use href="#win" x="624" y="206"/><use href="#win" x="710" y="206"/>
+<use href="#win" x="358" y="302"/><use href="#win" x="624" y="302"/><use href="#win" x="800" y="302"/>
+<use href="#sofa" x="440" y="164"/><use href="#desk" x="540" y="156"/><use href="#sofa" x="796" y="164"/>
+<use href="#desk" x="358" y="252"/><use href="#sofa" x="790" y="260"/>
+<use href="#sofa" x="440" y="356"/><use href="#desk" x="540" y="348"/><use href="#desk" x="790" y="348"/>
+<use href="#p" x="404" y="182" style="fill:var(--t1)"/><use href="#p" x="600" y="182" style="fill:var(--t2)"/><use href="#p" x="760" y="182" style="fill:var(--t3)"/>
+<use href="#p" x="430" y="278" style="fill:var(--t2)"/><use href="#p" x="560" y="278" style="fill:var(--pink)"/><use href="#p" x="752" y="278" style="fill:var(--t1)"/>
+<use href="#p" x="404" y="374" style="fill:var(--t3)"/><use href="#p" x="610" y="374" style="fill:var(--t1)"/><use href="#p" x="740" y="374" style="fill:var(--t2)"/>
+<path class="pks" d="M550 248H526" style="stroke-width:6"/>
+<path class="pks" d="M521 232L512 224M521 248L509 248M521 264L512 272" style="stroke-width:4"/>
+</svg>
+<figcaption class="wrap" style="padding-left:max(5vw,16px);padding-right:max(5vw,16px);max-width:none">Think of a computer as an apartment building. Each program lives in its own apartment, the processor's walls keep neighbours out, and the operating system is the landlord. In pink: a program reaching for its neighbour's memory, stopped by the wall.</figcaption>
+</figure>
+
+<section class="band">
+<div class="wrap cols">
+<div>
+<h2>What I'm building</h2>
+<p>Tembrafo is an operating system I'm designing for my own PC. An operating system is the program that runs all the others; Windows, macOS and Linux are examples. It decides which program gets the processor, the memory, the disk and the screen, and it keeps programs out of each other's way.</p>
+<p>Tembrafo doesn't run yet. I'm in the research phase: reading the original papers behind ideas from research labs, running small experiments, and only then deciding. An AI assistant does much of the reading and fact-checking. I read the results and make the decisions, and every choice is written down together with the evidence behind it.</p>
+</div>
+<div>
+<h2>The problem: many tenants, one building</h2>
+<p>A computer runs many programs at once: a browser, a game, a music player, and small helper programs called drivers that operate the disk, the network and the graphics card. I start from an unfriendly assumption: any app might be hostile, and any driver might be buggy.</p>
+<p>They all share the computer's memory, its short-term workspace: a long row of numbered slots where each running program keeps what it is working on. A program that could read another's slots could steal its passwords. One that could write to them could crash or hijack it.</p>
+<p>Every mainstream system today answers with walls built into the processor. Each program gets its own view of memory, and the processor refuses any attempt to reach outside it. The walls are reliable but not free: whenever a program asks the operating system for something, or two programs pass a message, the processor has to step through a wall, and that takes time.</p>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>Three famous experiments</h2>
+<p class="intro">Researchers have asked for decades whether we can do better. I studied three of the best-known answers. They come from three directions: checking programs, proving the code with mathematics, and changing the chip.</p>
+
+<div class="exp">
+<div class="name">
+<h3>Singularity</h3>
+<p class="who">Microsoft Research, from 2003</p>
+<p class="how">Check every program at the door, then drop the walls.</p>
+</div>
+<div>
+<p class="tag">The exciting idea</p>
+<p>Singularity only accepted programs written in a form that a checker could verify, and it translated them into machine code itself. A program that passed could not reach outside its own space, so programs could share one big room without walls, and passing messages became much cheaper. In the authors' 2006 tests, putting walls back between the programs of a file-serving task made it roughly 25 to 38 percent slower, depending on the comparison.</p>
+</div>
+<div>
+<p class="tag catch">The catch</p>
+<p>Every program had to be written Singularity's way, so existing software couldn't run, and everyone had to trust the checker and the translator to be flawless. The authors added optional walls as a backup in case the checking ever failed. The idea lives on in another form: WebAssembly lets web pages run fast code inside your browser after checking it first.</p>
+</div>
+</div>
+
+<div class="figrow">
+<svg viewBox="0 0 480 260" role="img" aria-label="Two ways to keep programs apart. Left, walls: two programs in separate rooms, and a message crossing the wall takes time. Right, checked at the door: a checker at the entrance, and programs sharing one room without walls.">
+<text class="ttl" x="115" y="26" text-anchor="middle">Walls</text>
+<rect class="st" x="20" y="42" width="190" height="150" rx="2"/>
+<rect class="rm" x="28" y="50" width="79" height="134"/><rect class="rm" x="123" y="50" width="79" height="134"/>
+<use href="#p" x="64" y="184" style="fill:var(--t1)"/><use href="#p" x="166" y="184" style="fill:var(--t2)"/>
+<rect class="cd" x="101" y="112" width="28" height="19" rx="2"/><path class="ln" d="M101 113L115 124L129 113" style="stroke-width:2"/>
+<circle class="cd" cx="115" cy="86" r="12"/><path class="ln" d="M115 79V86L120 90" style="stroke-width:2"/>
+<text class="lbl" x="115" y="220" text-anchor="middle">Any program welcome</text>
+<text class="lbl" x="115" y="242" text-anchor="middle">Each crossing costs time</text>
+<text class="ttl" x="375" y="26" text-anchor="middle">Checked at the door</text>
+<rect class="st" x="280" y="42" width="190" height="150" rx="2"/>
+<rect class="rm" x="288" y="50" width="174" height="134"/>
+<rect class="rm" x="280" y="126" width="9" height="58"/>
+<use href="#p" x="330" y="184" style="fill:var(--t1)"/><use href="#p" x="384" y="184" style="fill:var(--t2)"/><use href="#p" x="434" y="184" style="fill:var(--t3)"/>
+<path class="ln" d="M343 140H368M362 134L368 140L362 146" style="stroke-width:2.5"/>
+<path class="ln" d="M397 140H421M415 134L421 140L415 146" style="stroke-width:2.5"/>
+<use href="#p" x="252" y="192" style="fill:var(--ink)"/>
+<rect class="cd" x="258" y="160" width="11" height="15" rx="1"/>
+<path class="pks" d="M240 112L247 119L262 102" style="stroke-width:4.5"/>
+<text class="lbl" x="375" y="220" text-anchor="middle">No walls inside: faster</text>
+<text class="lbl" x="375" y="242" text-anchor="middle">Checked programs only</text>
+</svg>
+<p style="font-size:15px;color:var(--muted);margin:0">Walls admit any program, but every crossing costs time. Checking at the door lets programs share one room, but only programs the checker understands get in, and the checker must never be wrong.</p>
+</div>
+
+<div class="exp">
+<div class="name">
+<h3>seL4</h3>
+<p class="who">Australian researchers, published in 2009</p>
+<p class="how">Prove with mathematics that the code is correct.</p>
+</div>
+<div>
+<p class="tag">The exciting idea</p>
+<p>seL4 is the core of an operating system, about 9,000 lines of code, that comes with a computer-checked mathematical proof that it does exactly what its specification says. Under the proof's assumptions it cannot crash. Further proofs show that a program can only gain the access it has been given. In a US military research program, professional attackers were handed full control of one part of an unmanned helicopter's software and could not break out of it.</p>
+</div>
+<div>
+<p class="tag catch">The catch</p>
+<p>The original proof took about 20 person-years of expert work, and changes to the code need new proof work. The proofs also cover some processors far better than others. On a PC like mine, only the most basic proof applies, and only for a single processor core. seL4 also can't use the chip feature that guards my PC's memory against devices; more on that below.</p>
+</div>
+</div>
+
+<div class="exp">
+<div class="name">
+<h3>CHERI</h3>
+<p class="who">University of Cambridge and SRI International, papers from 2014 on</p>
+<p class="how">Build the checks into the chip itself.</p>
+</div>
+<div>
+<p class="tag">The exciting idea</p>
+<p>In CHERI, every pointer (the note a program uses to say where something is in memory) carries its own permission slip: which slots it may touch and what it may do there. The processor checks the slip on every memory access, and a program can't forge one. That stops whole families of mistakes and attacks automatically. Arm built test chips, called Morello, to try it out. A lighter cousin is already in phones: Apple's newest chips (A19 and M5) label memory with small secret tags and check them on access, which catches many attacks with high probability rather than certainty.</p>
+</div>
+<div>
+<p class="tag catch">The catch</p>
+<p>No CHERI chip exists for ordinary PCs; a version for PC processors exists only as a sketch on paper. And like the other two, CHERI's checks apply to the processor, not to devices that write into memory directly.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>What I decided</h2>
+<div class="decide">
+<div>
+<h3>Walls for every app, first</h3>
+<p>Tembrafo will run ordinary programs behind the processor's walls, like today's systems do. That works for any program in any language and gets something running sooner. Programs will talk to Tembrafo the same way with or without walls, so this choice keeps the next one open.</p>
+</div>
+<div>
+<h3>Maybe a fast lane later</h3>
+<p>For apps I choose, Tembrafo might one day check programs at the door, Singularity-style, and run them without walls for maximum speed. First I want two answers. How much do walls cost on my modern PC? The 2006 figures are old, and today's processors have features that may make crossing cheaper. And can programs sharing one room still peek at each other? In 2019, the engineers behind Chrome's JavaScript engine reported that tricks exploiting how processors guess ahead let code read all memory in the room it shares. They found no software fix that covered every case, and moved Chrome to walls between websites. Later research has narrowed the risk, at a cost.</p>
+</div>
+<div>
+<h3>Test hard now, prove later</h3>
+<p>Tembrafo's core will be written in Rust, a programming language that rules out many memory mistakes, with only a small, carefully reviewed part allowed to bend its rules. The rules about who may access what will be checked by automated tests that throw large numbers of random situations at them. Whether to add an seL4-style proof is a decision for later.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band deep">
+<div class="wrap nextgrid">
+<figure>
+<svg viewBox="0 0 480 290" role="img" aria-label="A delivery robot holding a pink master key heads for a gatekeeper booth; past the gate, its path leads straight into a room of the memory building.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" class="pk"/></marker></defs>
+<text class="lbl" x="88" y="34" text-anchor="middle">Disk, network card,</text>
+<text class="lbl" x="88" y="54" text-anchor="middle">graphics card</text>
+<line class="dl" x1="12" y1="232" x2="468" y2="232"/>
+<circle cx="68" cy="224" r="8" style="fill:var(--ondeep)"/><circle cx="108" cy="224" r="8" style="fill:var(--ondeep)"/>
+<line x1="88" y1="122" x2="88" y2="104" style="stroke:var(--ondeep);stroke-width:3"/><circle class="pk" cx="88" cy="99" r="6"/>
+<rect class="rb" x="62" y="122" width="52" height="32" rx="9"/>
+<circle class="eye" cx="78" cy="138" r="4.5"/><circle class="eye" cx="98" cy="138" r="4.5"/>
+<rect class="rb" x="52" y="158" width="72" height="58" rx="11"/>
+<path d="M122 184H146" style="stroke:#dff1f7;stroke-width:7;stroke-linecap:round"/>
+<circle cx="158" cy="184" r="11" class="pks" style="stroke-width:6"/>
+<path class="pks" d="M169 184H208M196 184V196M206 184V194" style="stroke-width:6"/>
+<text class="lbl" x="258" y="112" text-anchor="middle">Gatekeeper</text>
+<text class="lbl" x="258" y="132" text-anchor="middle">(IOMMU)</text>
+<polygon class="bd" points="232,170 284,170 258,148"/>
+<rect class="bth" x="238" y="170" width="40" height="62"/>
+<rect class="pk" x="249" y="182" width="18" height="13" rx="2"/>
+<path d="M278 212H322" style="stroke:var(--ondeep);stroke-width:5;stroke-dasharray:8 6"/>
+<path class="pks" d="M214 184H232" style="stroke-width:3;stroke-dasharray:5 5"/>
+<path class="pks" d="M282 196C318 196 322 151 352 151" style="stroke-width:3;stroke-dasharray:5 5" marker-end="url(#ah)"/>
+<text class="lbl" x="410" y="58" text-anchor="middle">Memory</text>
+<rect class="bd" x="356" y="70" width="108" height="162" rx="2"/>
+<rect class="rm2" x="364" y="78" width="92" height="44"/><rect class="rm2" x="364" y="130" width="92" height="44"/><rect class="rm2" x="364" y="182" width="92" height="44"/>
+<text class="lbl" x="300" y="268" text-anchor="middle">Writes straight into memory</text>
+</svg>
+<figcaption>Devices are like delivery robots with a master key. The gatekeeper decides which apartments each robot may enter.</figcaption>
+</figure>
+<div>
+<h2>The unsolved part: robots with master keys</h2>
+<p>All three experiments left the same door open. The disk, the network card and the graphics card don't wait for the processor to copy data for them. To be fast, they write straight into memory on their own, which engineers call direct memory access. Picture delivery robots with a master key that walk into apartments to drop off packages. The walls don't stop them.</p>
+<p>Singularity's designers called it the only unsafe part of how their drivers talk to devices. seL4's proofs assume devices behave. CHERI's permission slips don't apply to devices at all.</p>
+<p>Modern PCs have a gatekeeper for this, a chip feature called an IOMMU, which limits each device to the memory it has been assigned. That raises a tricky timing question. If a driver crashes while the disk is in the middle of a delivery, when is it safe to hand that memory to another program? Too early, and a late package lands in a stranger's apartment.</p>
+<p>AMD's manual for the gatekeeper used in PCs like mine gives part of the answer: cross the addresses off the robot's list, tell the gatekeeper (and any robot that keeps its own copy of the list) to forget them, and wait for the confirmation. After that, no delivery to those addresses is still on its way. Whether a device might start a new delivery once the same addresses are handed out again is a separate question, and the answer differs from device to device.</p>
+<p>That is what I plan to study next: for the disk, the network card and the graphics card in my PC, exactly when memory is safe to reuse after something goes wrong, tested first in a small model before any real code.</p>
+</div>
+</div>
+</section>
+
+<footer>
+<p>This page summarizes my research notes from December 2026. Every fact on it comes from the original papers, manuals and project documentation behind them.</p>
+</footer>
+
+</body>
+</html>

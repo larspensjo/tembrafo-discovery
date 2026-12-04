@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Isolation Foundations Briefing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE expert briefing: precise, scoped, every claim tagged with its evidence class
+   IDEA a lab's internal research brief: scope strip, comparison tables, two mechanism drawings
+   PICTURE the DMA release path through the AMD IOMMU, and the proposed in-flight table for completions
+   COLOUR series palette: ice ground, deep ink, hot pink only for the open DMA-reuse problem
+   TYPE Space Grotesk for headings + Inter for text, denser than the lay page
+   LAYOUT title and scope across the top; tables full width; decisions in two columns; deep band for the next step */
+:root{color-scheme:light dark;
+--bg:light-dark(#dff1f7,#06222e);
+--ink:light-dark(#06222e,#e3f2f8);
+--muted:light-dark(#34566a,#a9c6d2);
+--paper:light-dark(#ffffff,#0a2b38);
+--rule:light-dark(#c9dde5,#1d4555);
+--soft:light-dark(#bcdfeb,#0c3a4c);
+--card:light-dark(#ffffff,#0a2b38);
+--t1:light-dark(#2b8fb3,#6cc3df);
+--t2:light-dark(#0f5f7a,#a5dcee);
+--pink:#ff2e7e;
+--pinkink:light-dark(#c4105a,#ff7aab);
+--deep:light-dark(#06222e,#0b3546);
+--ondeep:#e3f2f8;
+--ondeepmuted:#a9c6d2;
+--deepcard:#0f3b4d}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:700;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0 0 .45em}
+h1{font-size:clamp(30px,4.4vw,46px);max-width:24ch}
+h2{font-size:clamp(24px,2.8vw,32px)}
+h3{font-size:19px;margin:1.2em 0 .35em}
+p,li{max-width:76ch}
+p{margin:0 0 .85em}
+ul{margin:0 0 1em;padding-left:1.1em}
+li{margin-bottom:.45em}
+a{color:var(--pinkink)}
+a.c{text-decoration:none;font-size:14px;white-space:nowrap}
+a.c:hover{text-decoration:underline}
+code{font-size:14px;overflow-wrap:anywhere}
+.wrap{max-width:1160px;margin-inline:auto}
+.band{padding-block:clamp(24px,3.4vw,48px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.alt{background:var(--paper)}
+.lead{font-size:clamp(17px,1.6vw,19px);max-width:72ch;margin:0 0 20px}
+.scope{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-top:2px solid var(--ink);border-bottom:1px solid var(--rule);margin:0}
+.scope div{padding:10px 14px 12px 0}
+.scope dt{font-weight:600;font-size:14px;color:var(--muted)}
+.scope dd{margin:0;font-size:15px;line-height:1.45}
+.legend{font-size:14px;color:var(--muted);margin:14px 0 0;max-width:none}
+.t{display:inline-block;font:600 13px/1.45 Inter,system-ui,sans-serif;padding:0 6px;border-radius:3px;margin-right:6px;vertical-align:1px;white-space:nowrap;font-style:normal}
+.pub{background:var(--soft);color:var(--ink)}
+.mea{background:var(--t2);color:var(--paper)}
+.pro{border:1.5px dashed currentColor;padding:0 5px}
+.hyp{border:1.5px dotted currentColor;padding:0 5px;opacity:.85}
+.dec{background:var(--ink);color:var(--bg)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3.5vw,52px)}
+.scroll{overflow-x:auto;margin:0 0 1.2em}
+table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.4}
+th,td{text-align:left;vertical-align:top;padding:7px 10px 7px 0;border-bottom:1px solid var(--rule)}
+thead th{border-bottom:2px solid var(--ink);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tbody th{font-weight:600}
+.wide{min-width:760px}
+.cap{font-size:14px;color:var(--muted);margin:-.6em 0 1.2em}
+.sys{border-top:1px solid var(--rule);padding-top:8px;margin-top:28px}
+.bear{border-left:3px solid var(--t1);padding:2px 0 2px 14px;margin:1em 0}
+figure{margin:8px 0 18px}
+.dg{overflow-x:auto}
+.dg svg{display:block;width:100%;min-width:640px;height:auto}
+figcaption{font-size:14px;line-height:1.5;color:var(--muted);max-width:80ch;margin-top:8px}
+.decide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,40px)}
+.dcard{background:var(--card);padding:18px 20px 8px}
+.dcard h3{margin-top:0}
+.dcard dl{margin:0}
+.dcard dt{font-weight:600;font-size:14px;margin-top:8px}
+.dcard dd{margin:0 0 4px;font-size:15px}
+.deep{background:var(--deep);color:var(--ondeep)}
+.deep a{color:#ff9cc0}
+.deep figcaption,.deep .cap{color:var(--ondeepmuted)}
+.deep .pro{border-color:var(--ondeep)}
+.deep h2 .pk{color:#ff7aab}
+.deep th,.deep td{border-color:#1d4f63}
+.deep thead th{border-color:var(--ondeep)}
+.ask{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:clamp(19px,2vw,23px);line-height:1.3;font-weight:500;max-width:60ch;border-left:4px solid var(--pink);padding-left:16px;margin:24px 0 0}
+ol.refs{font-size:14px;line-height:1.45;columns:2;column-gap:40px;padding-left:2.2em;margin:0}
+ol.refs li{break-inside:avoid;margin-bottom:6px}
+footer{padding:20px max(4vw,16px) 36px;font-size:14px;color:var(--muted)}
+footer p{max-width:90ch;margin:0}
+svg text{font-family:Inter,system-ui,sans-serif;fill:currentColor}
+.ttl{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-size:16px;font-weight:700}
+.lbl{font-size:13px;font-weight:600}
+.sm{font-size:12.5px}
+.bx{fill:var(--card);stroke:currentColor;stroke-width:1.5}
+.sub{fill:var(--soft)}
+.ln{stroke:currentColor;stroke-width:2;fill:none}
+.pkf{fill:var(--pink)}
+.pks{stroke:var(--pink);fill:none;stroke-width:2.5}
+.pkt{fill:var(--pinkink)}
+.deep .bx{fill:var(--deepcard)}
+.deep .sub{fill:#164c61}
+.deep .pkt{fill:#ff9cc0}
+@media(max-width:900px){
+.scope{grid-template-columns:repeat(2,minmax(0,1fr))}
+ol.refs{columns:1}}
+@media(max-width:600px){
+body{font-size:15.5px}
+.cols,.decide,.scope{grid-template-columns:minmax(0,1fr)}
+table{font-size:13.5px}}
+</style>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+<h1>Isolation foundations: what Singularity, seL4 and CHERI leave open for Tembrafo</h1>
+<p class="lead">I read the primary sources on Singularity, seL4 and CHERI, plus vendor material on memory tagging, against one AMD workstation and one threat model. None makes DMA safe, and on this machine seL4's proof shrinks to single-core C-level functional correctness while CHERI has no x86 implementation. So every application can run behind MMU walls, built first; the kernel core will be assured by safe Rust and property tests of seL4-style authority rules, and the next question is exactly when a failed driver's frames, queues and I/O addresses can be reused.</p>
+<dl class="scope">
+<div><dt>Studied</dt><dd>R05 Singularity, R06 seL4, R09 CHERI, and a map entry on memory tagging. Sources checked 2026-12-03.</dd></div>
+<div><dt>Decided</dt><dd>Two owner decisions, 2026-12-03: kernel-core assurance, and two application paths.</dd></div>
+<div><dt>Corrected</dt><dd>A review of the notes on 2026-12-04; corrections tabled below.</dd></div>
+<div><dt>Next</dt><dd>Driver containment and recovery (I15, R08). Proposed, not yet confirmed. Timing channels (R25) are out of scope here.</dd></div>
+</dl>
+<p class="legend">Evidence: <span class="t pub">published</span>primary source as read · <span class="t mea">measured</span>local run · <span class="t pro">proposed</span>candidate adaptation for Tembrafo · <span class="t hyp">hypothesis</span>my inference, untested · <span class="t dec">decided</span>owner decision in the decision log.</p>
+</div>
+</header>
+
+<section class="band alt">
+<div class="wrap cols">
+<div>
+<h2>Context</h2>
+<p>Tembrafo is an operating system I am designing for one machine: a Ryzen 7 5800X3D with a GeForce RTX 3070 Ti, an Intel I225-V NIC and a WD_BLACK SN850 NVMe SSD. It is in a research phase; there is no kernel yet.</p>
+<p>Logged working assumptions: an interactive workstation judged on foreground latency under load; applications potentially hostile, drivers potentially faulty; kernel and device firmware provisionally trusted; malicious devices, malicious firmware and a compromised build chain out of scope.</p>
+</div>
+<div>
+<h2>Starting point</h2>
+<p>The previous round (Theseus, RedLeaf, Asterinas) left a small safe-Rust model of buffer revocation. rustc rejects a live CPU borrow across discard and a double completion, but accepts <code>drop_in_flight</code> (dropping a region with a device request outstanding) and <code>wrong_region</code> (delivering one region's completion to another). <span class="t mea">measured</span>Both compiled and exited 0 under rustc 1.99.1 on 2026-12-03.</p>
+<p>This round made no new measurements.</p>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Side by side</h2>
+<div class="scroll"><table class="wide">
+<thead><tr><th></th><th>Singularity (R05)</th><th>seL4 (R06)</th><th>CHERI (R09)</th></tr></thead>
+<tbody>
+<tr><th>Boundary</th><td>SIPs in one ring-0 address space; optional MMU protection domains</td><td>Separate address spaces; kernel object capabilities checked on each system call</td><td>Tagged, bounded capabilities inside an address space; the MMU still separates address spaces</td></tr>
+<tr><th>Guarantees from</th><td>Sing# safety, install-time MSIL and channel-contract verification, sealed processes</td><td>Machine-checked proofs per verified configuration, of the C code only</td><td>ISA enforcement of tags, bounds, permissions, sealing; Isabelle proofs of CHERI-MIPS ISA properties</td></tr>
+<tr><th>Revocation</th><td>None; endpoint closure and process termination</td><td><code>Revoke</code> deletes derived capabilities, preemptibly; an untyped region is reset only with no children</td><td>Quarantine and sweep, or a load barrier, by a kernel revoker; kernel-held pointers handled per subsystem</td></tr>
+<tr><th>DMA</th><td>Unprotected</td><td>Intel VT-d and Arm SMMUv2, outside every verified configuration; no AMD IOMMU</td><td>Not constrained by capabilities; IOMMU still needed</td></tr></tbody></table></div>
+
+<div class="sys">
+<h2>Singularity: what language isolation of hostile code required</h2>
+<ul>
+<li><span class="t pub">published</span>Isolation came from Sing# safety, install-time verification of MSIL (type and memory safety, no privileged instructions, channel-contract conformance), sealed processes and a single-owner exchange heap <a class="c" href="#r1">[1 §§2–3]</a> <a class="c" href="#r6">[6]</a> <a class="c" href="#r3">[3 §2]</a>.</li>
+<li><span class="t pub">published</span>The trusted base held the HAL, kernel, runtime, each SIP's garbage collector and the compiler: "Currently, we trust that Bartok correctly generates safe code" <a class="c" href="#r6">[6 §3.1]</a>. The collector "accounts for 48% of the unsafe code" in the kernel <a class="c" href="#r1">[1 §3]</a>. All untrusted code had to be verifiable MSIL, making C++ ports "impractical" <a class="c" href="#r3">[3 §5.5]</a>; unsafe code in its own hardware domain was proposed but not explored <a class="c" href="#r2">[2 §3]</a>.</li>
+<li><span class="t pub">published</span>Gaps: only hardware isolation catches errors in trusted unsafe code <a class="c" href="#r2">[2 §2.1]</a>; no source read describes CPU or memory quotas or side channels; "the only unsafe aspect of the driver-device interface is DMA" <a class="c" href="#r5">[5 §5]</a>. MMU protection domains were added "as a defense-in-depth" <a class="c" href="#r1">[1 §4.2]</a>.</li>
+</ul>
+<div class="scroll"><table class="wide">
+<thead><tr><th>Cycles, Athlon 64 3000+ 1.8 GHz, single core</th><th class="n">ABI call</th><th class="n">Thread yield</th><th class="n">1-byte msg round trip</th><th class="n">Create process</th></tr></thead>
+<tbody>
+<tr><td>SIP-Phys: SIPs in ring 0, paging off</td><td class="n">80</td><td class="n">365</td><td class="n">1,041</td><td class="n">388,162</td></tr>
+<tr><td>HIP-R3: kernel in ring 0, applications share one ring-3 domain</td><td class="n">304</td><td class="n">638</td><td class="n">2,580</td><td class="n">830,999</td></tr>
+<tr><td>Linux 2.6.11</td><td class="n">437</td><td class="n">906</td><td class="n">5,797</td><td class="n">719,447</td></tr>
+<tr><td>Windows XP SP2</td><td class="n">627</td><td class="n">753</td><td class="n">6,344</td><td class="n">5,375,735</td></tr>
+</tbody></table></div>
+<p class="cap">MSPC 2006, Table 1 <a class="c" href="#r2">[2 §4]</a>; FreeBSD omitted. Paging alone raised the round trip 36%, to 1,415.</p>
+<p><span class="t pub">published</span>On WebFiles (SPECweb99 file reads through client, file-system and disk-driver SIPs), HIP-R3 cost 33.0% more cycles and per-SIP ring-3 domains (HIP-R3-S) 37.7% against SIP-Phys. Against paged SIPs, the comparison that matters for an address-space-switch probe, they are 25.1% and 29.6%. Removing bounds, null and cast checks saved 4.7% <a class="c" href="#r2">[2 §§4.1–4.4]</a>. Manifest-declared <code>Io*Range</code> checks on drivers cost under 0.6% on 512 MB of sequential reads <a class="c" href="#r4">[4 §4.5]</a>.</p>
+<p class="bear"><span class="t hyp">hypothesis</span>A native binary carries no checkable evidence, so language isolation of hostile code needs a checked format, and its safety rests on the verifier or an output checker, not on where compilation runs; Verve checked every compiled instruction <a class="c" href="#r7">[7]</a>. Singularity's C/C++ exclusion followed from verifiable MSIL, not checked formats in general: Emscripten compiles both to WebAssembly <a class="c" href="#r35">[35]</a>. The 2006 costs, from a CPU without tagged TLBs, motivate a local probe rather than settle the question.</p>
+</div>
+
+<div class="sys">
+<h2>seL4: what the proofs cover on this machine</h2>
+<ul>
+<li><span class="t pub">published</span>Functional correctness: the C implementation refines the abstract specification, so under the assumptions the kernel never crashes and has no undefined behaviour <a class="c" href="#r9">[9 §4.8]</a>. In 2009 that covered 8,700 lines of C; the 600 lines of assembly, the compiler, boot code, cache management and hardware were assumed <a class="c" href="#r8">[8 §1]</a>. Today about 340 lines of assembly, about 1,200 lines of boot code, cache and TLB management and the hardware remain assumptions.</li>
+<li><span class="t pub">published</span>Integrity and authority confinement hold over a label graph with "no Grant authority between separate labels" and constrain only the untrusted subject <a class="c" href="#r9">[9 §5.2]</a>. Confidentiality is nonleakage between domain-scheduler partitions, excluding fine-grained timing <a class="c" href="#r9">[9 §§5.3–5.4]</a>.</li>
+</ul>
+<div class="scroll"><table class="wide">
+<thead><tr><th>Configuration</th><th>Verified properties</th><th>Excluded</th></tr></thead>
+<tbody>
+<tr><td>AArch32</td><td>Functional correctness with fastpath; integrity; confidentiality; binary correctness; capDL initialiser</td><td>FPU, hypervisor mode</td></tr>
+<tr><td>ARM_HYP (AArch32, EL2)</td><td>Functional correctness with fastpath only</td><td>FPU</td></tr>
+<tr><td>AArch64</td><td>Functional correctness with fastpath; integrity; confidentiality</td><td>None listed</td></tr>
+<tr><td>RISCV64</td><td>Functional correctness without fastpath; integrity; confidentiality</td><td>FPU, hypervisor mode</td></tr>
+<tr><td><strong>X64</strong></td><td><strong>"C-level functional correctness, no fast path"</strong></td><td>VT-x; IOMMU; more than one core</td></tr>
+</tbody></table></div>
+<p class="cap">Verified configurations page, checked 2026-12-03 <a class="c" href="#r10">[10]</a>. The SMP kernel is unverified; the MCS C proof is complete only on RISC-V.</p>
+<ul>
+<li><span class="t pub">published</span>The 17.0.0 build files set one core (<code>KernelMaxNumNodes 1</code>) for the verified x86 build and make <code>KernelIOMMU</code> and <code>KernelVTX</code> depend on <code>NOT KernelVerificationBuild</code> <a class="c" href="#r14">[14]</a>. <code>X64_verified.cmake</code> also turns the fastpath on, which the documentation excludes from the x64 proof; I did not check the proof's own build settings.</li>
+<li><span class="t pub">published</span>Cost: about 20 person-years in 2009, 11 seL4-specific <a class="c" href="#r8">[8 §5.2]</a>; adding reply capabilities later cost about one person-year, "17% of the original proof effort" <a class="c" href="#r9">[9 §7.4]</a>.</li>
+<li><span class="t pub">published</span>Unverified code still fails. 17.0.0 (2026-10-30) fixed an x86 crash "triggered by any thread", affecting "x86_64 and ia32, including verified configurations", and a VT-d unmap that left IOMMU caches stale: "Devices could keep DMA access to unmapped and reallocated memory" <a class="c" href="#r11">[11]</a>. The project reports no functional-correctness defects in verified code since 2009 <a class="c" href="#r37">[37]</a>.</li>
+<li><span class="t pub">published</span>Device translation: Intel VT-d on x86 and Arm SMMUv2, both unverified; no AMD IOMMU driver in 17.0.0 <a class="c" href="#r12">[12 §8]</a> <a class="c" href="#r14">[14]</a>; "AMD-V is (at this time) not supported" <a class="c" href="#r15">[15]</a>. On a Ryzen, seL4 could isolate neither DMA nor driver VMs.</li>
+<li><span class="t pub">published</span>Untyped memory keeps a watermark. While children exist, <code>Untyped_Retype</code> allocates past it if space remains; only when every child capability is gone does a retype reset the watermark, zero the region and reuse earlier bytes <a class="c" href="#r12">[12 §2.4.1]</a> <a class="c" href="#r13">[13 L170–210]</a>. Proved invariants make that local no-children check sufficient <a class="c" href="#r9">[9 §4.9]</a>.</li>
+<li><span class="t pub">published</span>The one-mapping rule ("a VSpace or an IOSpace but never into both") is per frame capability; copies of one frame's capability can hold CPU and I/O mappings at once <a class="c" href="#r12">[12 §§7.3, 8.2.3]</a>.</li>
+<li><span class="t pub">published</span>Low-level memory and typing invariants "could be covered in part by a type-safe language", but seL4's typing invariants are stronger than a standard type system's, and algorithmic invariants (deletion through the derivation tree, reply capabilities) took most of the effort <a class="c" href="#r9">[9 §4.9]</a>.</li>
+<li><span class="t pub">published</span>IPC: 227 cycles one way on the verified ARM1136 fastpath <a class="c" href="#r9">[9 §7.1]</a>; unverified x86-64 fastpath builds, one core, separate address spaces: call 785 / reply 646 cycles on an i7-4770 with Meltdown mitigation, 745 / 597 on an i7-6700 without <a class="c" href="#r17">[17]</a>. sDDF and LionsOS beat Linux on CPU use but trust drivers and devices; LionsOS demonstrates policy switching, not driver-crash recovery <a class="c" href="#r16">[16]</a>.</li>
+</ul>
+<p class="bear"><span class="t hyp">hypothesis</span>A Rust core can carry part of the first two invariant classes and none of the authority argument. Unless a host OS such as Linux keeps ownership of the IOMMU, the AMD IOMMU code will be Tembrafo's own unverified, trusted code.</p>
+</div>
+
+<div class="sys">
+<h2>CHERI and memory tagging: enforcement within an address space, not across devices</h2>
+<ul>
+<li><span class="t pub">published</span>One hidden tag per capability-sized word, cleared by any data store; monotonic derivation; 128-bit compressed capabilities; deterministic rather than based on "short random numbers" <a class="c" href="#r18">[18 §§1.3, 2.3, 3.5.4]</a>. "Capabilities are within rather than between address spaces"; the MMU remains <a class="c" href="#r18">[18 §2.3.13]</a>.</li>
+<li><span class="t pub">published</span>The ISA proofs cover the L3 model of CHERI-MIPS only, not Morello, CHERI-RISC-V, implementations, system software or timing <a class="c" href="#r25">[25 §§I, V]</a>.</li>
+<li><span class="t pub">published</span>On CHERI-MIPS at 100 MHz on FPGA, a <code>libcheri</code> compartment invoke cost 632 cycles against about 41,000 for a pipe-based process sandbox (33,000 with shared memory); <code>CCall</code>/<code>CReturn</code> were partly software handlers <a class="c" href="#r19">[19 §VI.B]</a>.</li>
+<li><span class="t pub">published</span>Spatial safety on prototypes: 28.01% geometric mean on SPECint 2006 <em>train</em> on FPGA-adapted Morello against non-capability code, 1.8–3.0% modelled for an optimised design, and a warning that the prototype is not "a good predictor" <a class="c" href="#r23">[23 §4.3]</a>; Rust on Morello silicon, 39% across 19 suites against hybrid-mode Rust with compiler bounds checks <a class="c" href="#r24">[24]</a>.</li>
+<li><span class="t pub">published</span>Inside the TCB: the kernel, the allocator and revoker with "extraordinary privilege", and firmware holding root capabilities <a class="c" href="#r18">[18 §3.6]</a> <a class="c" href="#r21">[21 §IV]</a>.</li>
+</ul>
+<div class="scroll"><table class="wide">
+<thead><tr><th>Temporal safety</th><th>Platform and baseline</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>CHERIvoke <a class="c" href="#r39">[39]</a></td><td>Core dumps swept on an i7-7820HK (emulation); SPEC CPU2006 subset and ffmpeg vs dlmalloc</td><td>25% quarantine: 4.7% time, 12.5% memory on average; worst 51% and 35%</td></tr>
+<tr><td>Cornucopia <a class="c" href="#r21">[21 §VII.C]</a></td><td>Dual-core 50 MHz CHERI-MIPS FPGA; SPEC CPU2006 <em>ref</em>; snmalloc, CheriABI</td><td>5.8% sequential, 1.9% with the sweep on the second core; omnetpp 26.2% and 8.9%</td></tr>
+<tr><td>Reloaded vs Cornucopia, gRPC QPS <a class="c" href="#r22">[22 §5.3]</a></td><td>Morello, 4 cores, 2.5 GHz; same binary without revocation</td><td>Throughput −12.82% ± 0.16 vs −12.88% ± 0.16, not significant. Mean stopped time per revocation 0.3 ± 0.1 ms vs 8.7 ± 0.8 ms, from separate probed runs, plus 6 ± 3 ms of fault handling for Reloaded. p99: 2.0× vs 3.5× baseline; p99.9: 9.6× vs 9.9×</td></tr>
+</tbody></table></div>
+<ul>
+<li><span class="t pub">published</span>The revoker does not scan kernel memory: it holds threads at the system-call boundary, runs per-subsystem code for pointers the kernel "hoards", and "the aio handler also cancels associated requests" <a class="c" href="#r21">[21 §IV.A]</a>. It separates only TCB from application capabilities; selective revocation outside the TCB needs "new (architectural) mechanisms" <a class="c" href="#r21">[21 §X.G]</a>.</li>
+<li><span class="t pub">published</span>Devices: "nothing about the CHERI ISA implies that device memory access would be constrained by capabilities" <a class="c" href="#r18">[18 §3.11.4]</a>. Clearing tags on DMA writes protects capabilities, not the data they point to, so "we would still need an IOMMU", whose typically asynchronous invalidation "can open up a temporal vulnerability" <a class="c" href="#r20">[20 §§6.2, 7.1, 9.1]</a>. CapChecker's 1.4% for CHERI-checked accelerator DMA was simulated, trusts kernel, driver and hardware, and excludes GPUs <a class="c" href="#r36">[36 §4.1]</a>.</li>
+<li><span class="t pub">published</span>Hardware: Morello is a prototype; CHERI-RISC-V v1.0 was not ratified on 2026-12-03 <a class="c" href="#r38">[38]</a>; CHERI-x86-64 "has not been implemented" <a class="c" href="#r18">[18 §1.2.3]</a>.</li>
+<li><span class="t pub">published</span>Tagging: Arm MTE uses four bits per 16 bytes and detects probabilistically <a class="c" href="#r26">[26]</a>. Apple states that its Memory Integrity Enforcement runs on A19 and M5 processors <a class="c" href="#r27">[27]</a>, a vendor claim. AMD announced x86 ChkTag on 2025-10-13 <a class="c" href="#r28">[28]</a>; no published specification or silicon was found on 2026-12-03.</li>
+</ul>
+<p class="bear"><span class="t hyp">hypothesis</span>Every revocation in Tembrafo needs an inventory of the places that may still hold a reference, kernel queues and devices included, and a cancel, wait or reset action for each.</p>
+</div>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>The gap all six systems share: DMA</h2>
+<p>Counting the previous round, none of Theseus, RedLeaf, Asterinas, Singularity, seL4 or CHERI makes DMA safe; seL4's proofs assume "that the CPU and MMU are the only devices that access memory directly". Tembrafo's existing precondition is per-device IOMMU domains with synchronous invalidation or device reset before reuse. The 2026-12-04 review split it into two questions needing different evidence.</p>
+<figure>
+<div class="dg">
+<svg viewBox="0 0 760 330" role="img" aria-label="DMA path from a device through the AMD IOMMU to memory. Releasing the old frame F follows three steps: mark entries not present, invalidate pages and device IOTLBs, wait for COMPLETION_WAIT. Reusing the same I/O address for a new frame F-prime while the device still has queued work is the unresolved, device-specific question.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="currentColor"/></marker>
+<marker id="arp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" class="pkf"/></marker>
+</defs>
+<rect class="bx" x="20" y="24" width="200" height="170" rx="4"/>
+<text class="ttl" x="36" y="50">Device</text>
+<text class="sm" x="36" y="68">NVMe, NIC or GPU</text>
+<rect class="sub" x="36" y="82" width="168" height="40" rx="3"/>
+<text class="lbl" x="48" y="107">Queued commands</text>
+<rect class="sub" x="36" y="134" width="168" height="40" rx="3"/>
+<text class="lbl" x="48" y="159">Own IOTLB, if any</text>
+<rect class="bx" x="290" y="24" width="200" height="170" rx="4"/>
+<text class="ttl" x="306" y="50">AMD IOMMU</text>
+<rect class="sub" x="306" y="64" width="168" height="34" rx="3"/>
+<text class="lbl" x="318" y="86">Device table entry</text>
+<rect class="sub" x="306" y="106" width="168" height="34" rx="3"/>
+<text class="lbl" x="318" y="128">I/O page table: v→F</text>
+<rect class="sub" x="306" y="148" width="168" height="34" rx="3"/>
+<text class="lbl" x="318" y="170">IOTLB</text>
+<rect class="bx" x="560" y="24" width="180" height="170" rx="4"/>
+<text class="ttl" x="576" y="50">Memory</text>
+<rect class="sub" x="576" y="82" width="148" height="40" rx="3"/>
+<text class="lbl" x="588" y="107">Frame F, old</text>
+<rect x="576" y="134" width="148" height="40" rx="3" class="pks" style="fill:none"/>
+<text class="lbl pkt" x="588" y="159">Frame F′, reused</text>
+<path class="ln" d="M220 102H286" marker-end="url(#ar)"/>
+<text class="sm" x="253" y="94" text-anchor="middle">DMA to v</text>
+<path class="ln" d="M490 102H572" marker-end="url(#ar)"/>
+<text class="sm" x="530" y="94" text-anchor="middle">write F</text>
+<path class="pks" d="M490 154H572" stroke-dasharray="6 5" marker-end="url(#arp)"/>
+<text class="sm pkt" x="530" y="146" text-anchor="middle">v→F′ ?</text>
+<rect class="bx" x="20" y="222" width="220" height="36" rx="3"/>
+<text class="lbl" x="32" y="245">1  Mark entries not present</text>
+<rect class="bx" x="256" y="222" width="250" height="36" rx="3"/>
+<text class="lbl" x="268" y="245">2  Invalidate pages and IOTLBs</text>
+<rect class="bx" x="522" y="222" width="218" height="36" rx="3"/>
+<text class="lbl" x="534" y="245">3  COMPLETION_WAIT done</text>
+<path class="ln" d="M240 240H252M506 240H518"/>
+<text class="lbl" x="20" y="290">Release question: after step 3 the IOMMU is designed to leave no transaction to F in flight.</text>
+<text class="lbl pkt" x="20" y="316">Reuse question: if v or the queue is reused while work is queued, can the device write F′?</text>
+</svg>
+</div>
+<figcaption>The release path is specified; the reuse path is not. Steps from the AMD IOMMU specification rev. 3.05 §2.4.1; devices that cache translations also need their IOTLBs invalidated, and tearing down a whole domain adds the device table entry (§2.4.4) <a class="c" href="#r33">[33]</a>.</figcaption>
+</figure>
+<div class="cols">
+<div>
+<h3>When may the old frame be released?</h3>
+<p><span class="t pub">published</span>A completion covers only its command. After the entries are marked not present, the pages invalidated and a <code>COMPLETION_WAIT</code> has finished, "the IOMMU is designed to ensure that there are no transactions in flight anywhere in the system fabric that read or write the invalidated pages"; the IOMMU must push already-translated DMA writes to the host bridge before signalling completion <a class="c" href="#r33">[33 §§2.4.1, 2.4.4]</a>. <span class="t pro">proposed</span>Function-level reset is the third candidate event.</p>
+</div>
+<div>
+<h3>When may a queue or I/O address be reused?</h3>
+<p><span class="t pro">proposed</span>A device with queued work can issue DMA again once the same I/O address is remapped, so this needs device-specific evidence. The NVMe, PCIe and AMD IOMMU specifications do not define queue-completion semantics for the I225-V or the RTX 3070 Ti. A device without an available reset or completion contract gets an unresolved verdict rather than a guess.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>What I decided on 2026-12-03</h2>
+<div class="decide">
+<div class="dcard">
+<h3><span class="t dec">decided</span>Safe Rust and tests before proof for the kernel core</h3>
+<dl>
+<dt>Decision</dt><dd>A safe-Rust kernel core around a small, audited <code>unsafe</code> core. Automated randomized grant/revoke tests check the capability layer's rules: derivation, delegation, revocation, reuse. Whether to prove the permission-tracking part is decided later.</dd>
+<dt>Limits</dt><dd>Not seL4-level proof from the start, and not Rust's guarantees alone. The tests check seL4-style integrity and authority confinement as properties, not theorems. No proof tool chosen. DMA is not covered; it depends on IOMMU ownership.</dd>
+<dt>Why</dt><dd>I chose it from three options after seeing seL4's proof cost and its x86-64 coverage.</dd>
+<dt>Revisit when</dt><dd>The tests find capability-tracking defects they cannot bound, the capability core stabilizes enough to make proof affordable, or the threat model stops trusting the kernel.</dd>
+</dl>
+</div>
+<div class="dcard">
+<h3><span class="t dec">decided</span>Two application paths, hardware walls first</h3>
+<dl>
+<dt>Decision</dt><dd>Every application can run as machine code behind hardware walls; that path is built first and stays available. Both paths share one OS interface, so a second path, compiled locally from a checked format and run without walls, can be added later for apps I select.</dd>
+<dt>Limits</dt><dd>The second path is a candidate, not a commitment. Its apps would rely on the local compiler or verifier as their wall, and their confidentiality against speculative-execution attacks is unestablished until R25. Apps I do not select stay behind walls.</dd>
+<dt>Why</dt><dd>"This would allow us to get something going quicker. But still allow for max performance for selected apps."</dd>
+<dt>Revisit when</dt><dd>The boundary probe and R25 report, which settles the second path, or a reference workload cannot meet its latency goals behind walls.</dd>
+</dl>
+</div>
+</div>
+<h3>Why the wall-less path stays a candidate</h3>
+<ul>
+<li><span class="t pub">published</span>V8's authors concluded in 2019 that untrusted code can build a universal read gadget over its address space and found no comprehensive software mitigation on the hardware of the time <a class="c" href="#r29">[29]</a>. Swivel later hardened WebAssembly against predictor-based Spectre, assuming a correct compiler and runtime and, for all but one variant, SMT disabled, with memory-subsystem attacks out of scope; its deterministic software variant cost 3.3–86.1% over unhardened Lucet on SPEC CPU2006 (geometric mean 47.3%) <a class="c" href="#r30">[30 §§1, 3]</a>.</li>
+<li><span class="t pub">published</span>A compiler bug is an isolation bug: Cranelift produced a 35-bit x86 effective address where WebAssembly defines 33 bits <a class="c" href="#r31">[31]</a>. <code>cve-rs</code> produces memory errors in safe Rust through rustc #25860 <a class="c" href="#r32">[32]</a>.</li>
+</ul>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>What the 2026-12-04 review corrected</h2>
+<p>A review of the uncommitted notes found claims broader than their sources and two flaws in the proposed fixes. The notes now carry the corrections, and the second decision's limits were reworded before commit. None reverses a decision.</p>
+<div class="scroll"><table class="wide">
+<thead><tr><th>Topic</th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>seL4 untyped</td><td>Retype fails while children exist</td><td>Retype allocates past the watermark; whole-region reset only with no children</td></tr>
+<tr><td>Completion matching</td><td>Match region index and generation</td><td>Consume one submission by device key; else a duplicate retires a second request</td></tr>
+<tr><td>DMA criterion</td><td>Has DMA stopped?</td><td>Frame release and queue or address reuse asked separately; unresolved allowed</td></tr>
+<tr><td>seL4 proof scope</td><td>Correctness everywhere; assembly covered</td><td>Per configuration, C only; ARM_HYP added</td></tr>
+<tr><td>seL4 device translation</td><td>Intel-only</td><td>VT-d and Arm SMMUv2, unverified; no AMD driver</td></tr>
+<tr><td>seL4 mapping limit</td><td>Per physical frame</td><td>Per frame capability</td></tr>
+<tr><td>CHERI and DMA</td><td>Devices outside the TCB</td><td>Integrity depends on them unless an IOMMU narrows the trust</td></tr>
+<tr><td>Singularity baseline</td><td>2,580 cycles as per-SIP domains; 33.0–37.7% unbaselined</td><td>2,580 is HIP-R3; 25.1–29.6% against paged SIPs</td></tr>
+<tr><td>Checked formats</td><td>Need local compilation; exclude C and C++</td><td>Safety rests on the verifier; compatibility per format</td></tr>
+<tr><td>Confidentiality</td><td>Fails on current CPUs</td><td>Unestablished for Tembrafo; carried to R25</td></tr>
+<tr><td>Reloaded gRPC</td><td>−12.82% for both; 0.3 ms pause</td><td>Separate values; 0.3 ms is mean stopped time; p99.9 about 10×</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section class="band deep">
+<div class="wrap">
+<h2>Next: driver containment and recovery <span class="t pro">proposed</span></h2>
+<p>Proposed on 2026-12-03 for I15 and R08; not yet confirmed. when a driver on the workstation fails with DMA outstanding, what must the runtime observe before it releases the driver's buffers or reuses its queues and I/O addresses? And can two candidate fixes from this round close <code>drop_in_flight</code> and <code>wrong_region</code> in the revocation model?</p>
+<figure>
+<div class="dg">
+<svg viewBox="0 0 760 300" role="img" aria-label="Proposed in-flight table. Region R at generation g has three children: requests s1 and s2 and a device mapping m1; discard reclaims R only when it has no children. A completion carrying submission-queue and command identifiers is looked up in the trusted runtime's table and retires exactly one submission; a duplicate completion finds no outstanding entry and is rejected.">
+<defs>
+<marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="currentColor"/></marker>
+<marker id="arp2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" class="pkf"/></marker>
+</defs>
+<rect class="bx" x="20" y="24" width="230" height="200" rx="4"/>
+<text class="ttl" x="36" y="50">Region R, generation g</text>
+<text class="sm" x="36" y="70">children</text>
+<rect class="sub" x="36" y="80" width="198" height="34" rx="3"/>
+<text class="lbl" x="48" y="102">request s1</text>
+<rect class="sub" x="36" y="122" width="198" height="34" rx="3"/>
+<text class="lbl" x="48" y="144">request s2</text>
+<rect class="sub" x="36" y="164" width="198" height="34" rx="3"/>
+<text class="lbl" x="48" y="186">device mapping m1</text>
+<text class="sm" x="20" y="250">Discard reclaims R only with no children;</text>
+<text class="sm" x="20" y="268">new submissions to R stay legal.</text>
+<text class="sm" x="20" y="286">Removing m1 needs unmap and sync invalidation.</text>
+<rect class="bx" x="300" y="24" width="200" height="44" rx="4"/>
+<text class="lbl" x="316" y="51">CQE: SQID 1, CID 7</text>
+<path class="ln" d="M400 68V104" marker-end="url(#ar2)"/>
+<rect class="bx" x="300" y="108" width="200" height="116" rx="4"/>
+<text class="lbl" x="316" y="132">Trusted in-flight table</text>
+<rect class="sub" x="316" y="142" width="168" height="30" rx="3"/>
+<text class="sm" x="326" y="162">(1, 7) → s1, R, g</text>
+<rect class="sub" x="316" y="180" width="168" height="30" rx="3"/>
+<text class="sm" x="326" y="200">(1, 9) → s2, R, g</text>
+<path class="ln" d="M316 150H262V97H240" marker-end="url(#ar2)"/>
+<text class="sm" x="281" y="168" text-anchor="middle">retire</text>
+<rect x="556" y="24" width="184" height="44" rx="4" class="pks" style="fill:none"/>
+<text class="lbl pkt" x="570" y="51">Duplicate CQE (1, 7)</text>
+<path class="pks" d="M648 68V150H504" stroke-dasharray="6 5" marker-end="url(#arp2)"/>
+<text class="lbl pkt" x="556" y="190">After s1: no match,</text>
+<text class="lbl pkt" x="556" y="208">rejected</text>
+<text class="sm" x="556" y="250">Region and generation alone</text>
+<text class="sm" x="556" y="268">would let it retire s2.</text>
+</svg>
+</div>
+<figcaption>Two candidate fixes. Children before reclamation borrows seL4's untyped reset rule. Per-submission matching binds each submission to its region and generation when it is submitted and keys it by what the device reports, such as an NVMe completion entry's submission-queue and command identifiers <a class="c" href="#r34">[34 §4.2]</a>.</figcaption>
+</figure>
+<div class="cols">
+<div>
+<h3>Steps</h3>
+<ul>
+<li>Extend the model with both fixes; state when a device key may be reused; exercise duplicate, out-of-order and post-reset completions. Rely on no <code>Drop</code>, since safe Rust allows <code>mem::forget</code>.</li>
+<li>For the SN850, I225-V and RTX 3070 Ti, answer the release and reuse questions separately and record which devices cache translations themselves.</li>
+<li>Compare native ownership with a driver VM for the same failure, including interrupt routing, ACPI and power management.</li>
+</ul>
+</div>
+<div>
+<h3>Verdict criterion</h3>
+<p>For each ownership model and device: whether it can establish when the old frames may be released and when queues and I/O addresses may be reused, or the device is marked unresolved; whether unaffected clients can be restored; and what is left to trusted host code.</p>
+<h3>Threats to validity</h3>
+<ul>
+<li>Every cost here comes from other hardware: a 2006 Athlon, an ARM1136, unverified x86 fastpath builds, FPGAs, prototype Morello. A Ryzen boundary probe is a later candidate.</li>
+<li>The x64 fastpath discrepancy is unresolved; MIE and ChkTag rest on vendor statements.</li>
+<li>The model is single-owner, without concurrent interrupts or proof that hardware stopped after reset.</li>
+</ul>
+</div>
+</div>
+<p class="ask">The open question I most want answered: for the I225-V and the RTX 3070 Ti, does any public contract say when a queue or I/O address can be reused after a driver dies, or does recovery there end in an unresolved verdict?</p>
+</div>
+</section>
+
+<section class="band alt">
+<div class="wrap">
+<h2>References</h2>
+<ol class="refs">
+<li id="r1">Hunt, Larus. <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/osr2007_rethinkingsoftwarestack.pdf">Rethinking the Software Stack</a>, OSR 2007.</li>
+<li id="r2">Aiken et al. <a href="https://research.cs.wisc.edu/areas/os/Seminar/papers/Deconstructing_Process_Isolation_final.pdf">Deconstructing Process Isolation</a>, MSPC 2006.</li>
+<li id="r3">Fähndrich et al. <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2006/04/singsharp.pdf">Sing# channels</a>, EuroSys 2006.</li>
+<li id="r4">Spear et al. <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/eurosys2006_solvingthestartingproblem.pdf">Solving the Starting Problem</a>, EuroSys 2006.</li>
+<li id="r5">Hunt et al. <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2005/10/tr-2005-135.pdf">Singularity overview</a>, MSR-TR-2005-135.</li>
+<li id="r6">Hunt et al. <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/EuroSys2007_SealedProcesses.pdf">Sealing OS Processes</a>, EuroSys 2007.</li>
+<li id="r7">Yang, Hawblitzel. <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/pldi117-yang.pdf">Verve</a>, PLDI 2010.</li>
+<li id="r8">Klein et al. <a href="https://www.sigops.org/s/conferences/sosp/2009/papers/klein-sosp09.pdf">seL4</a>, SOSP 2009.</li>
+<li id="r9">Klein et al. <a href="https://trustworthy.systems/publications/nicta_full_text/7371.pdf">Comprehensive Formal Verification</a>, TOCS 2014.</li>
+<li id="r10">seL4 <a href="https://docs.sel4.systems/projects/sel4/verified-configurations">verified configurations</a>.</li>
+<li id="r11">seL4 <a href="https://docs.sel4.systems/releases/sel4/17.0.0">17.0.0 release notes</a>.</li>
+<li id="r12">seL4 <a href="https://github.com/seL4/seL4/releases/download/17.0.0/seL4-manual-17.0.0.pdf">Reference Manual 17.0.0</a>; <a href="https://github.com/seL4/seL4/blob/17.0.0/manual/parts/io.tex">I/O chapter</a>.</li>
+<li id="r13">seL4 17.0.0 <a href="https://github.com/seL4/seL4/blob/17.0.0/src/object/untyped.c#L170-L210"><code>untyped.c</code></a>.</li>
+<li id="r14">seL4 17.0.0 <a href="https://github.com/seL4/seL4/blob/17.0.0/src/arch/x86/config.cmake">x86 config</a>, <a href="https://github.com/seL4/seL4/blob/17.0.0/configs/X64_verified.cmake">X64_verified</a>.</li>
+<li id="r15"><a href="https://docs.sel4.systems/projects/microkit/manual/2.4.0/">Microkit 2.4.0 manual</a>.</li>
+<li id="r16">Heiser et al. <a href="https://trustworthy.systems/projects/drivers/sddf-design.pdf">sDDF design 0.7</a>; <a href="https://arxiv.org/abs/2501.06234v2">LionsOS</a> (preprint).</li>
+<li id="r17">seL4 <a href="https://sel4.systems/About/Performance/">performance page</a>.</li>
+<li id="r18">Watson et al. <a href="https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-987.pdf">CHERI ISA v9</a>, TR-987, 2023.</li>
+<li id="r19">Watson et al. <a href="https://www.cl.cam.ac.uk/research/security/ctsrd/pdfs/201505-oakland2015-cheri-compartmentalization.pdf">CHERI compartmentalization</a>, S&amp;P 2015.</li>
+<li id="r20">Markettos et al. <a href="https://www.cl.cam.ac.uk/~atm26/pubs/2020cheri-dma.pdf">Defending DMA with CHERI</a>, HASP 2020.</li>
+<li id="r21">Filardo et al. <a href="https://www.cl.cam.ac.uk/research/security/ctsrd/pdfs/2020oakland-cornucopia.pdf">Cornucopia</a>, S&amp;P 2020.</li>
+<li id="r22">Filardo et al. <a href="https://www.microsoft.com/en-us/research/uploads/prod/2024/02/revocation3-paper.pdf">Cornucopia Reloaded</a>, ASPLOS 2024.</li>
+<li id="r23">Watson et al. <a href="https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-986.pdf">Morello early performance</a>, TR-986, 2023.</li>
+<li id="r24">Harris et al. <a href="https://kar.kent.ac.uk/id/document/3433809">Rust for Morello</a>, ECOOP 2023.</li>
+<li id="r25">Nienhuis et al. <a href="https://www.cl.cam.ac.uk/~pes20/cheri-formal.pdf">CHERI formal proofs</a>, S&amp;P 2020.</li>
+<li id="r26">Arm <a href="https://documentation-service.arm.com/static/624ea580caabfd7b3c13e23f">MTE whitepaper</a>.</li>
+<li id="r27">Apple <a href="https://security.apple.com/blog/memory-integrity-enforcement/">MIE</a>, 2025; <a href="https://support.apple.com/guide/security/sec8b776536b/web">Platform Security</a>.</li>
+<li id="r28">AMD <a href="https://www.amd.com/en/blogs/2025/amd-and-intel-celebrate-first-anniversary-of-x86-ecosys.html">x86 EAG blog</a>, 2025-10-13.</li>
+<li id="r29">Mcilroy et al. <a href="https://arxiv.org/abs/1902.05178">Spectre is here to stay</a>, 2019.</li>
+<li id="r30">Narayan et al. <a href="https://www.usenix.org/conference/usenixsecurity21/presentation/narayan">Swivel</a>, USENIX Security 2021.</li>
+<li id="r31"><a href="https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-ff4p-7xrq-q5r8">CVE-2023-26489</a> (Wasmtime).</li>
+<li id="r32"><a href="https://rustsec.org/advisories/RUSTSEC-2025-0028.html">RUSTSEC-2025-0028</a>; <a href="https://github.com/rust-lang/rust/issues/25860">rustc #25860</a>.</li>
+<li id="r33"><a href="https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/specifications/48882_IOMMU.pdf">AMD IOMMU Specification</a> rev. 3.05, 2020.</li>
+<li id="r34"><a href="https://nvmexpress.org/wp-content/uploads/NVM-Express-Base-Specification-Revision-2.3-2025.08.01-Ratified.pdf">NVMe Base Specification 2.3</a>.</li>
+<li id="r35"><a href="https://emscripten.org/docs/introducing_emscripten/about_emscripten.html">About Emscripten</a>.</li>
+<li id="r36">Cheng et al. <a href="https://www.cl.cam.ac.uk/~tmj32/papers/docs/cheng25-isca.pdf">CapChecker</a>, ISCA 2025.</li>
+<li id="r37">seL4 <a href="https://sel4.systems/Verification/proofs.html">proofs page</a>.</li>
+<li id="r38"><a href="https://github.com/riscv/riscv-cheri/releases/tag/v0.9.11-ar20261202">riscv-cheri v0.9.11</a> release.</li>
+<li id="r39">Xia et al. <a href="https://www.cl.cam.ac.uk/~tmj32/papers/docs/xia19-micro.pdf">CHERIvoke</a>, MICRO 2019.</li>
+</ol>
+<p class="cap" style="margin-top:12px">Web pages and repositories were checked on 2026-12-03, Emscripten on 2026-12-04.</p>
+</div>
+</section>
+
+<footer>
+<p>Summarizes my research notes of 3–4 December 2026. Quotes and figures come from the primary sources listed.</p>
+</footer>
+
+</body>
+</html>

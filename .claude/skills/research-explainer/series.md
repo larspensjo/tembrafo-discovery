@@ -1,0 +1,10 @@
+# Published explainer pages
+
+One row per page, newest last. Pages are private until the owner shares the
+link. The slug is needed to republish a corrected version.
+
+| Date | Level | Scope | Title | Link | Slug |
+|---|---|---|---|---|---|
+| 2026-12-04 | lay | R05, R06, R09; decisions on kernel-core assurance and two application paths; next step on DMA | Keeping Programs Apart | https://claude.ai/artifact/CZxiHjdxfnG9yy6ocuhf9q | 5daea8d8-f48d-496d-bac7-60d7b4886bb8 |
+| 2026-12-04 | engineer | R05, R06, R09 and memory tagging; decisions on kernel-core assurance and two application paths; 2026-12-04 review fixes; proposed next step on driver containment and DMA | Isolation Foundations for Engineers | https://claude.ai/artifact/HJzwYVFjQbGGTY9k9QumUP | 841591d6-fbc2-464f-ab0f-70706534e9b4 |
+| 2026-12-04 | expert | R05, R06, R09 and memory tagging; decisions on kernel-core assurance and two application paths; 2026-12-04 review corrections; proposed next step on driver containment and DMA | Isolation Foundations Briefing | https://claude.ai/artifact/LX3aSQ2vRGmqFSoM66Bvrd | 9e0f8914-cdde-4c0e-a8f9-3649daef4bb2 |
