@@ -87,3 +87,46 @@ Why: The owner's scope for the evaluation phase. The rationale was not
 recorded.
 Revisit when: Not recorded.
 Refs: [Lab inventory](environment.md)
+
+## 2026-12-03 - Assure the kernel core with safe Rust and tests before proof
+Kind: Accepted decision (owner)
+Decision: Build Tembrafo's kernel core in safe Rust around a small, audited
+`unsafe` core. Check the permission rules of the capability layer (derivation,
+delegation, revocation, reuse) with automated randomized grant/revoke tests.
+Decide later whether to formally prove the permission-tracking part.
+Limits: Not seL4-level proof from the start, and not Rust's guarantees alone.
+The tests check seL4-style integrity and authority confinement as properties;
+they do not establish them as theorems. Does not choose a proof tool and does
+not cover DMA, which depends on IOMMU ownership.
+Why: The owner chose this from three options after seeing seL4's proof cost
+and its x86-64 coverage. The owner's own rationale was not recorded.
+Revisit when: The tests find capability-tracking defects they cannot bound,
+the capability core stabilizes enough to make proving it affordable, or the
+threat model stops trusting the kernel.
+Refs: [What R05, R06 and R09 change](research/isolation/application.md#what-r05-r06-and-r09-change) ·
+[What the seL4 proofs establish](research/isolation/sel4.md#what-the-proofs-establish) ·
+[Outside the verified boundary](research/isolation/sel4.md#outside-the-verified-boundary)
+
+## 2026-12-03 - Two application paths, hardware walls first
+Kind: Accepted decision (owner)
+Decision: Every Tembrafo application can run as ordinary machine code behind
+hardware walls; this compatibility path is built first and stays available to
+all apps. Applications use the same interface to the OS whichever isolation
+they get, so a second path — apps compiled locally from a checked format and
+run without walls for speed — can be added later for apps the owner selects.
+Whether to build that second path, which format and checker it uses, and
+where its apps run are decided after the boundary probe measures the cost of
+walls on the workstation and the side-channel research (R25) reports.
+Limits: The second path is a candidate, not a commitment. Apps on it would
+rely on the local compiler or verifier as their wall, and their
+confidentiality against speculative-execution attacks is unestablished until
+R25. It does not change the threat model: applications outside the owner's
+selection stay behind walls.
+Why: In the owner's words: "This would allow us to get something going
+quicker. But still allow for max performance for selected apps."
+Revisit when: The boundary probe and R25 report, which settles the second
+path, or a reference workload cannot meet its latency goals behind walls.
+Refs: [Option D](research/isolation/application.md#option-d-two-application-paths) ·
+[Limits of language isolation](research/isolation/research.md#limits-of-language-isolation-against-hostile-code) ·
+[Singularity protection domains](research/isolation/singularity.md#where-each-guarantee-comes-from) ·
+2026-11-30, Threat model: hostile applications, faulty drivers.

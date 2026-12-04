@@ -4,7 +4,10 @@
 
 The [decision log](decision-log.md) records settled commitments. So far these
 are the owner's working assumptions about workload, threat model, compatibility
-scope and non-goals. There are no accepted architecture decisions yet. All design
+scope and non-goals, and two accepted decisions. The kernel core relies on safe
+Rust and tested permission rules, with proof decided later. Every application
+can run behind hardware walls first, and a locally compiled, wall-less path
+for selected apps is decided later. All other design
 recommendations below, including their research priorities, have **proposed**
 status. This note holds the evidence and the comparisons, and the log links to
 them.
@@ -13,7 +16,7 @@ them.
 
 | Question | Evidence needed |
 | --- | --- |
-| Which components need language isolation, hardware isolation or both? | R05–R10. Bound hostile apps and recover outstanding resources after driver failure. R07, R08 and R10 covered in [isolation findings](research/isolation/research.md) and [candidates](research/isolation/application.md); R05, R06 and R09 open. |
+| Which components need language isolation, hardware isolation or both? | R05–R10 are covered in [isolation findings](research/isolation/research.md) and [candidates](research/isolation/application.md). Bound hostile apps and recover outstanding resources after driver failure. The per-component verdict awaits the workstation boundary probe and R25. |
 | Who owns physical devices? | I15. Compare guest, driver VM and native approaches on DMA containment, reset and porting effort. |
 | Which compatibility belongs in a library or VM? | I12, R17, R19. Identify a workload that requires foreign OS semantics. |
 | When should calls give way to shared queues? | I03, R16. Compare batching, cancellation and latency under load. |
@@ -137,15 +140,22 @@ client-side `drop_in_flight`, while its NVMe `RRef` path illustrates
 `wrong_region` by matching completions by queue position rather than
 device-reported command ID, and RedLeaf's `drop_domain()` and Asterinas's
 unimplemented IOTLB flush show why hardware quiescence still gates frame
-reuse.
+reuse. seL4 and CHERI suggest two fixes to test: record outstanding
+requests and device mappings as children of a region and allow reuse only
+when it has none, as seL4 does for untyped memory, and tag completions with
+the region's index and generation. CHERI's revoker also cancels
+asynchronous I/O on revoked memory, so every revocation needs an inventory
+of the queues and devices that may still hold a reference.
 [Isolation bearing on revocation](research/isolation/application.md#bearing-on-the-revocation-model)
 
 ## Isolation boundaries and the unsafe core
 
-**Proposed boundary split from the Rust systems (R07, R08, R10).** The three
-Rust systems separate three isolation concerns that Tembrafo can evaluate
-independently ([isolation findings](research/isolation/research.md) ·
-[candidates](research/isolation/application.md)):
+**Proposed boundary split (R05–R10).** The three Rust systems separate
+three isolation concerns that Tembrafo can evaluate independently, and
+Singularity, seL4 and CHERI test each of them
+([isolation findings](research/isolation/research.md) ·
+[candidates](research/isolation/application.md) ·
+[what R05, R06 and R09 change](research/isolation/application.md#what-r05-r06-and-r09-change)):
 
 - **Kernel memory-safety core (`OSTD` pattern).** Confining `unsafe` to a
   small framework moves `CVE-2025-68260`-style `unsafe` invariants into the
@@ -157,13 +167,35 @@ independently ([isolation findings](research/isolation/research.md) ·
   kernel-private copies. Safe policy injection lets complex policies
   (schedulers, allocators, and Tembrafo's I01/I13/I10 candidates) evolve
   outside the unsafe TCB while a small mechanism checks safety invariants.
+  seL4's proof experience shows the limit: a type-safe language covers part
+  of the memory and typing invariants, while the authority invariants that
+  took most proof effort remain. Test seL4's integrity and
+  authority-confinement properties against the capability layer before
+  weighing selective proof
+  ([accepted](decision-log.md#2026-12-03---assure-the-kernel-core-with-safe-rust-and-tests-before-proof)).
 - **Hostile applications.** Hardware address spaces remain the leading
   candidate on threat-model grounds—untrusted binaries, unsafe or foreign
-  code, and denial of service inside the kernel address space—pending R05,
-  R06, R25 and local boundary measurements.
+  code, and denial of service inside the kernel address space. Singularity
+  isolated programs by language only because every program arrived as
+  verifiable bytecode that the OS compiled and whose compiler and runtime it
+  trusted, and it still added MMU domains for defence in depth. Language
+  isolation therefore needs a checked format, not arbitrary binaries; its
+  safety rests on the format's verifier, not on where compilation runs
+  ([language-only alternative](research/isolation/application.md#what-r05-r06-and-r09-change)).
+  Its 2006 cost figures await local boundary measurements, and R25 remains
+  open. The owner
+  [accepted](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
+  hardware walls for every application first, with a locally compiled,
+  wall-less path for selected apps decided after those measurements.
 - **Faulty drivers with DMA.** Native driver containment requires per-device
   IOMMU domains and synchronous IOTLB invalidation or device reset before
-  reclaiming memory; comparing that against driver VMs belongs to I15.
+  reclaiming memory; comparing that against driver VMs belongs to I15. None
+  of the six systems makes DMA safe: Singularity left it unprotected,
+  seL4's proofs assume it away, its device-translation support (Intel VT-d
+  on x86, SMMUv2 on Arm) is unverified, and it has no AMD IOMMU driver, and
+  CHERI still needs an IOMMU. On the AMD workstation the
+  IOMMU code will be Tembrafo's own trusted code unless a host OS keeps
+  ownership of the IOMMU.
 
 ## GPU ownership and task placement
 

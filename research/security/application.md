@@ -1,8 +1,8 @@
 # Security against hostile applications
 
 Status: questions framed 2026-11-30; no literature verified yet for the five
-deep security angles (R07, R08 and R10 under [Questions left to R05–R10](#questions-left-to-r05r10)
-now link to verified findings). This note holds the scope, questions and
+deep security angles (every system under [Questions left to R05–R10](#questions-left-to-r05r10)
+now links to verified findings). This note holds the scope, questions and
 leads for the first security session. Findings go in `research.md` once
 their sources are checked.
 
@@ -63,6 +63,13 @@ cache colouring or flushing on domain switch, disabling SMT, and clearing GPU
 local memory between clients. Note what can be observed on the development
 PC: SMT is a firmware setting, and a Windows process cannot colour the cache.
 Claim nothing about the RTX 3070 Ti beyond what vendor advisories state.
+For the owner's possible wall-less application path, also ask whether a
+specific runtime keeps applications that share an address space confidential
+from each other on the workstation's CPU, under which hardware assumptions
+(SMT, microcode, memory-subsystem attacks) and at what cost. Swivel's
+WebAssembly hardening is the starting point.
+[Option D](../isolation/application.md#option-d-two-application-paths) ·
+[Limits of language isolation](../isolation/research.md#limits-of-language-isolation-against-hostile-code)
 [GPU ownership](../../synthesis.md#gpu-ownership-and-task-placement)
 
 **DMA isolation.** What does page-granular IOMMU protection guarantee when
@@ -78,8 +85,10 @@ peripheral belongs to the widening question, not this angle.
 
 **Capabilities.** The confused deputy motivates the angle. Compare Capsicum's
 deployment in FreeBSD, Fuchsia's component capability routing and WASI. How do
-the caretaker pattern and handle revocation work in practice? Leave verified
-kernel and hardware revocation to R06 and R09. A hypothesis to test: how far
+the caretaker pattern and handle revocation work in practice? Verified kernel
+revocation ([seL4](../isolation/sel4.md#capabilities-delegation-revocation-and-reuse))
+and hardware revocation ([CHERI](../isolation/cheri.md#revocation-and-temporal-safety))
+are covered in the isolation notes. A hypothesis to test: how far
 does Rust ownership resemble a capability that can be delegated and revoked?
 Case study: prompt injection turns an AI agent into a confused deputy. The
 sources are preprints and workshop papers, so draw no conclusions yet.
@@ -96,18 +105,28 @@ agent acts for the user, what counts as the user's intent?
 
 ## Questions left to R05–R10
 
-- **R05 Singularity:** which guarantees come from language restrictions and
-  channel contracts, and how they hold up with unsafe code and FFI.
-- **R06 seL4:** what the proofs establish for capability authority, the cost
-  of revoking through the derivation tree, and what lies outside the verified
-  boundary.
+- **R05 Singularity:** answered in
+  [Singularity guarantees](../isolation/singularity.md#where-each-guarantee-comes-from)
+  and [trusted base](../isolation/singularity.md#trusted-base-and-what-it-leaves-open).
+  Isolation rested on install-time verification, sealed processes and
+  channel contracts; applications could not use unsafe code or FFI, and DMA
+  stayed unprotected.
+- **R06 seL4:** answered in
+  [seL4 proofs](../isolation/sel4.md#what-the-proofs-establish),
+  [revocation and reuse](../isolation/sel4.md#capabilities-delegation-revocation-and-reuse)
+  and [the verified boundary](../isolation/sel4.md#outside-the-verified-boundary).
+  Integrity and authority confinement are proved for the non-hypervisor
+  AArch32, AArch64 and RISCV64 configurations; x86-64 has only C-level
+  functional correctness.
 - **R07 Theseus:** answered in
   [Theseus replacement state and references](../isolation/research.md#state-and-references-required-for-component-replacement).
 - **R08 RedLeaf:** answered in
   [RedLeaf reclamation and in-flight recovery](../isolation/research.md#drivers-dma-domain-reclamation-and-in-flight-recovery)
   and [revocation bearing](../isolation/application.md#bearing-on-the-revocation-model).
-- **R09 CHERI:** hardware bounds, temporal safety and sweeping revocation.
-  Hardware memory tagging (Apple MIE, x86 ChkTag) belongs here.
+- **R09 CHERI:** answered in
+  [CHERI guarantees](../isolation/cheri.md#guarantees-and-where-they-come-from),
+  [revocation and temporal safety](../isolation/cheri.md#revocation-and-temporal-safety)
+  and the [hardware memory tagging map entry](../isolation/cheri.md#hardware-memory-tagging-map-entry).
 - **R10 Asterinas:** answered in
   [Asterinas invariants and TCB size](../isolation/research.md#asterinas-r10)
   and [Linux Rust CVEs](../isolation/research.md#rust-cves-in-linux).
@@ -155,7 +174,6 @@ source before it enters a note.
   Lottery-scheduling currencies.
 - HiStar (OSDI 2006), Flume (SOSP 2007), RLBox (USENIX Security 2020), ERIM
   (USENIX Security 2019).
-- Apple MIE and EMTE (vendor claim). x86 ChkTag: recheck silicon status.
 - Atmosphere, SOSP 2025: its person-year figure describes that project only.
 - Biggs, Lee and Heiser, "The Jury Is In", APSys 2018.
 - USEC and JANUS (OSDI 2026): uncertain, verify carefully.

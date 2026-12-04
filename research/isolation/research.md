@@ -2,10 +2,24 @@
 
 This note records primary-source findings for the Rust isolation systems:
 Theseus (R07), RedLeaf (R08) and Asterinas (R10), plus Linux `rust_binder`
-CVE records bearing on R10. R05 (Singularity), R06 (seL4) and R09 (CHERI)
-remain to be added. See the [application note](application.md) for Tembrafo
+CVE records bearing on R10. Findings for the earlier foundations have their
+own notes: [Singularity (R05)](singularity.md), [seL4 (R06)](sel4.md) and
+[CHERI (R09)](cheri.md), which also holds a map entry on hardware memory
+tagging. See the [application note](application.md) for Tembrafo
 candidates, open questions and the bearing on the
 [revocation model](../../experiments/revocation/README.md).
+
+## Comparison of the foundation systems
+
+| Dimension | [Singularity (R05)](singularity.md) | [seL4 (R06)](sel4.md) | [CHERI (R09)](cheri.md) |
+| --- | --- | --- | --- |
+| Isolation boundary | Software-isolated processes in one ring-0 address space; optional MMU protection domains | Separate address spaces; kernel object capabilities checked on every system call | Hardware capabilities inside an address space; the MMU still separates address spaces |
+| Source of guarantees | Sing# type safety, install-time MSIL and channel-contract verification, sealed processes | Machine-checked proofs per verified configuration, covering the C code, not the assembly, boot code or SMP kernel: C-level functional correctness on single-core AArch32, AArch64, RISCV64 and x86-64 builds (fastpath excluded on RISCV64 and x86-64); integrity, authority confinement and confidentiality only on non-hypervisor AArch32, AArch64 and RISCV64; MCS C proof completed only on RISC-V | ISA enforcement of tags, bounds, permissions and sealing; Isabelle proofs of CHERI-MIPS ISA properties |
+| Trusted base | HAL, kernel, runtime and garbage collector (48% of the kernel's unsafe code), Bartok compiler, verifier | Assembly, boot code, cache and TLB management, hardware, compiler where no binary proof exists, DMA-capable drivers | Kernel, allocator and revoker, firmware with root capabilities, hardware implementation |
+| Revocation | No primitive; endpoint closure and process termination | `Revoke` deletes all derived capabilities, preemptibly; retype allocates past an untyped region's watermark while children exist, and the whole region is reset for reuse only once it has none | Quarantine and sweep (or a load barrier) run by a kernel revoker; kernel-held pointers need per-subsystem handling |
+| Drivers and DMA | Driver SIPs with manifest-declared I/O ranges; DMA unprotected | User-level drivers; device translation for Intel VT-d on x86 and Arm SMMUv2, outside every verified configuration; no AMD IOMMU support | Capabilities do not constrain devices; DMA writes should strip tags; an IOMMU is still needed |
+| Primary baselines | Athlon 64 (2006) against FreeBSD, Linux and Windows | ARM1136 (2009–2014); x86-64 benchmarks on Haswell and Skylake | CHERI-MIPS on FPGA; Morello prototype silicon |
+| Status (2026-12-03) | Concluded; RDK 2.0 (2008) for academic use | 17.0.0 released 2026-10-30; active | Morello prototype; CHERI-RISC-V v1.0 not yet ratified; no x86 implementation |
 
 ## Comparison of the Rust systems
 
@@ -435,6 +449,51 @@ while deadlocks, VMA-ownership mistakes, double-fetch TOCTOU bugs and
 reference-accounting errors remain possible in safe Rust services that handle
 user-controlled mappings and IPC.
 
+## Limits of language isolation against hostile code
+
+Three later sources bear on running hostile code without hardware walls,
+which Singularity did. They were checked on 2026-12-03 for the owner's
+[two-path proposal](application.md#option-d-two-application-paths).
+
+- **Speculative execution against language-enforced confidentiality.**
+  V8's authors concluded in 2019 that untrusted code can build a universal
+  read gadget that reads all memory in the same address space through side
+  channels. They found no comprehensive software mitigation on the hardware
+  of the time and moved Chrome and V8 to process isolation.
+  [Mcilroy et al. (arXiv 2019), abstract][spectre19]
+  Swivel later hardened WebAssembly against Spectre attacks that exploit
+  the branch, branch-target and return predictors
+  ([Narayan et al. (USENIX Security 2021), abstract, §§1, 3][swivel21]).
+  Its model assumes "that our Wasm compiler and runtime are correct",
+  current microcode and hyperthreading disabled for all but one variant. It
+  places memory-subsystem attacks such as Meltdown, MDS and LVI out of scope
+  (§3). On the WebAssembly-compatible subset of SPEC CPU2006, its
+  deterministic software-only variant was 3.3–86.1% slower than unhardened
+  Lucet (geometric mean 47.3%). The variant using Intel CET and MPK was
+  8.0–240.2% slower (geometric mean 96.3%), and randomized variants were at
+  most 10.3% slower (§1).
+- **A compiler bug becomes an isolation bug.** In Wasmtime's Cranelift
+  backend for x86-64, folding a shifted WebAssembly address into an x86
+  addressing mode produced a 35-bit effective address where WebAssembly
+  defines 33 bits. That allowed guest-controlled reads and writes outside
+  the sandbox's linear memory. GitHub rated it 9.9 (critical); 4.0.1, 5.0.1
+  and 6.0.1 fixed it. [CVE-2023-26489][cve-2023-26489]
+- **Safe Rust source is not a boundary against a hostile author.** The
+  `cve-rs` crate produces buffer overflows and other memory errors without
+  `unsafe` code by exploiting rustc soundness bug
+  [#25860][rust-25860]. RustSec lists no patched version.
+  [RUSTSEC-2025-0028][rustsec-2025-0028]
+
+*Inference:* language isolation keeps integrity only while the compiler or
+an output checker is correct. A single bug there affects every program it
+compiled at once. Confidentiality between programs that share an address
+space is unestablished for Tembrafo: it depends on the runtime, the CPU's
+speculation behaviour and the cost accepted, which R25 must assess.
+Singularity planned to
+replace trust in its compiler with a small checker of typed assembly
+language, and Verve checked every instruction
+([Singularity note](singularity.md#trusted-base-and-what-it-leaves-open)).
+
 ## Sources
 
 - Kevin Boos, Namitha Liyanage, Ramla Ijaz and Lin Zhong (OSDI 2020, pp.
@@ -468,6 +527,17 @@ user-controlled mappings and IPC.
   [CVE-2025-71181][cve-2025-71181], [CVE-2026-23194][cve-2026-23194],
   [CVE-2026-43433][cve-2026-43433], [CVE-2026-43434][cve-2026-43434],
   [CVE-2026-64467][cve-2026-64467].
+- Ross Mcilroy, Jaroslav Sevcik, Tobias Tebbi, Ben L. Titzer and Toon
+  Verwaest (arXiv:1902.05178, 2019, preprint). [Spectre is here to stay: An
+  analysis of side-channels and speculative execution][spectre19].
+- Shravan Narayan, Craig Disselkoen, Daniel Moghimi, Sunjay Cauligi, Evan
+  Johnson, Zhao Gang, Anjo Vahldiek-Oberwagner, Ravi Sahita, Hovav Shacham,
+  Dean Tullsen and Deian Stefan (USENIX Security 2021). [Swivel: Hardening
+  WebAssembly against Spectre][swivel21].
+- Wasmtime/Cranelift advisory GHSA-ff4p-7xrq-q5r8
+  ([CVE-2023-26489][cve-2023-26489], checked 2026-12-03).
+- RustSec [RUSTSEC-2025-0028][rustsec-2025-0028] (`cve-rs`) and rustc issue
+  [#25860][rust-25860], checked 2026-12-03.
 
 [theseus20]: https://files.usenix.org/s3fs-public/cdn/osdi20-boos.pdf
 [theseus-mapper]: https://github.com/theseus-os/Theseus/blob/1fbfe567075a65ed749b6680db1aeb538819c70c/kernel/memory/src/paging/mapper.rs
@@ -500,3 +570,8 @@ user-controlled mappings and IPC.
 [cve-2026-43433]: https://www.cve.org/CVERecord?id=CVE-2026-43433
 [cve-2026-43434]: https://www.cve.org/CVERecord?id=CVE-2026-43434
 [cve-2026-64467]: https://www.cve.org/CVERecord?id=CVE-2026-64467
+[spectre19]: https://arxiv.org/abs/1902.05178
+[cve-2023-26489]: https://github.com/bytecodealliance/wasmtime/security/advisories/GHSA-ff4p-7xrq-q5r8
+[rustsec-2025-0028]: https://rustsec.org/advisories/RUSTSEC-2025-0028.html
+[rust-25860]: https://github.com/rust-lang/rust/issues/25860
+[swivel21]: https://www.usenix.org/conference/usenixsecurity21/presentation/narayan

@@ -14,11 +14,11 @@ Use the [handoff](handoff.md) to choose the next session.
 | R02 | Arrakis | Which NIC or storage queues on an ordinary PC can be assigned to a client and safely reclaimed? | Partial coverage in [direct I/O findings](research/exokernel/research.md#related-research-on-direct-io) |
 | R03 | Barrelfish | For which operations and machine topologies does coordinating per-core state by message passing pay off? | [Seed §3][architectures] and [allocator question](research/exokernel/application.md#open-questions) |
 | R04 | MirageOS | What does linking OS services into each application gain, and what does it cost when services are shared or updated? | [Seed §3][architectures] |
-| R05 | Singularity | Which isolation guarantees depend on language restrictions and communication contracts? | [Seed §4][isolation] |
-| R06 | seL4 | Which authority guarantees does the verification establish, and which assumptions does it leave to hardware and surrounding software? | [Seed §4][isolation] |
+| R05 | Singularity | Which isolation guarantees depend on language restrictions and communication contracts? | [Singularity findings](research/isolation/singularity.md) and [isolation candidates](research/isolation/application.md#what-r05-r06-and-r09-change) |
+| R06 | seL4 | Which authority guarantees does the verification establish, and which assumptions does it leave to hardware and surrounding software? | [seL4 findings](research/isolation/sel4.md) and [isolation candidates](research/isolation/application.md#what-r05-r06-and-r09-change) |
 | R07 | Theseus | What state and outstanding references must a component account for before it can be replaced? | [Theseus findings](research/isolation/research.md#theseus-r07) and [isolation candidates](research/isolation/application.md) |
 | R08 | RedLeaf | What can be recovered after a driver fails with requests still in flight? | [RedLeaf findings](research/isolation/research.md#redleaf-r08), [revocation bearing](research/isolation/application.md#bearing-on-the-revocation-model) and [revocation model](experiments/revocation/README.md) |
-| R09 | CHERI | Which bounds and permission guarantees depend on hardware capabilities, and what does revocation require? | [Seed §4][isolation] |
+| R09 | CHERI | Which bounds and permission guarantees depend on hardware capabilities, and what does revocation require? | [CHERI and memory-tagging findings](research/isolation/cheri.md) and [isolation candidates](research/isolation/application.md#what-r05-r06-and-r09-change) |
 | R10 | Asterinas | Which hardware invariants can a small unsafe framework enforce for kernel services written in safe Rust? | [Asterinas findings](research/isolation/research.md#asterinas-r10), [Linux Rust CVEs](research/isolation/research.md#rust-cves-in-linux) and [isolation candidates](research/isolation/application.md) |
 | R11 | Twizzler | Which benefits of persistent object references survive when storage is ordinary RAM backed by an SSD? | [Seed §5][hardware] |
 | R12 | LegoOS | At what interconnect costs does pooling disaggregated resources help, and which lessons transfer to one PC? | [Seed §5][hardware] |
@@ -80,6 +80,5 @@ original proposals for I01–I15. [Seed §7](sources/OS-Research-Seed.md#7-candi
 | I20 | Shared inference service | Is one shared model service worth more than per-application copies, and does it need OS mechanisms beyond file mapping, IPC and GPU scheduling? [Verdict conditions](research/local-inference/application.md#three-conclusions-to-reach) |
 
 [architectures]: sources/OS-Research-Seed.md#3-research-map-alternative-os-architectures
-[isolation]: sources/OS-Research-Seed.md#4-research-map-safety-isolation-and-evolvability
 [hardware]: sources/OS-Research-Seed.md#5-research-map-data-memory-and-hardware
 [scheduling]: sources/OS-Research-Seed.md#6-research-map-scheduling-execution-and-io

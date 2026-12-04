@@ -37,55 +37,87 @@ pinned source revisions, and updated the synthesis and revocation candidates.
 [Isolation findings](research/isolation/research.md) ·
 [Isolation candidates](research/isolation/application.md)
 
+The second isolation session, also on 2026-12-03, covered Singularity (R05),
+seL4 (R06) and CHERI (R09), with a short map entry on hardware memory
+tagging. None of the six systems makes DMA safe. seL4 verifies only C-level
+functional correctness on x86-64 and supports neither the AMD IOMMU nor
+AMD-V. Singularity's language isolation depended on every program arriving
+as verifiable bytecode; for Tembrafo, such isolation would rest on a checked
+format's verifier, not on where compilation runs. CHERI's revocation must
+cancel or wait for asynchronous I/O and cannot reach devices. The scoped
+verdict keeps the MMU for hostile applications and adds two candidate fixes to the revocation
+model. The owner accepted safe Rust and tested permission rules before
+proof for the kernel core, and two application paths: hardware walls first
+for every app, with a locally compiled, wall-less path for selected apps
+decided after the boundary probe and R25.
+[Option D](research/isolation/application.md#option-d-two-application-paths)
+[Singularity](research/isolation/singularity.md) ·
+[seL4](research/isolation/sel4.md) · [CHERI](research/isolation/cheri.md) ·
+[What R05, R06 and R09 change](research/isolation/application.md#what-r05-r06-and-r09-change) ·
+[Owner questions](research/isolation/application.md#open-owner-questions)
+
 ## Next step
 
-**Proposed: Remaining isolation foundations (R05, R06, R09).** *Proposed on
-2026-12-03; awaiting owner confirmation.* What do Singularity (R05), seL4
-(R06) and CHERI (R09) change in Tembrafo's
-[candidate isolation layers](research/isolation/application.md#candidate-isolation-layers)—specifically
-around bounding hostile applications, capability revocation and driver
-isolation—on Tembrafo's x86-64 workstation?
+**Proposed: Driver containment and recovery (I15, R08).** *Proposed on
+2026-12-03 after the R05, R06 and R09 session; awaiting owner confirmation.*
+When a driver on Tembrafo's workstation fails with DMA outstanding, what
+must the runtime observe before it releases the driver's buffers or reuses
+its queues and I/O addresses? Can children-before-reclamation accounting and
+per-submission completion matching close `drop_in_flight` and
+`wrong_region` in the [revocation model](experiments/revocation/README.md)?
 
-Read Singularity (R05), seL4 (R06) and CHERI (R09) from the original papers
-and current verification documentation. Record for each system:
+1. Extend the revocation model with the two candidate fixes from the
+   [revocation bearing](research/isolation/application.md#bearing-on-the-revocation-model):
+   - Record each outstanding request and device mapping as a child of its
+     region. Allow discard to reclaim the whole region only when it has no
+     children, as seL4 does before resetting an untyped region. New
+     submissions to a region that has children stay legal.
+   - Have the trusted runtime consume exactly one outstanding submission
+     per completion. Identify it by the key the device reports, such as
+     the NVMe submission queue and command identifiers. Bind the
+     submission to its region and generation when it is submitted, and
+     state when a key may be reused.
+   - Exercise duplicate, out-of-order and post-reset completions.
+   - Keep the RedLeaf and Asterinas constraints: runtime-held untyped
+     buffers, device-reported completion identity, and no reliance on
+     `Drop` under `mem::forget`. The experiment README gives the build
+     command.
+2. For the workstation's NVMe SSD, Intel I225-V NIC and RTX 3070 Ti, ask
+   two questions separately:
+   - When can the old frame be released? Candidates are command
+     completion, an IOMMU unmap with page invalidation followed by a
+     finished `COMPLETION_WAIT`, or a function-level reset. For the second,
+     see the AMD IOMMU specification rev. 3.05, §§2.4.1 and 2.4.4,
+     summarized in the
+     [isolation application note](research/isolation/application.md#what-r05-r06-and-r09-change).
+     Record which workstation devices cache translations themselves and so
+     also need their IOTLBs invalidated.
+   - When can a queue or I/O address be reused? A device with queued work
+     can issue DMA again if the same I/O address is remapped, so this
+     needs device-specific evidence. The NVMe, PCIe and AMD IOMMU
+     specifications do not define the I225-V's or the RTX 3070 Ti's
+     queue-completion semantics. A device without an available reset or
+     completion contract gets an unresolved verdict.
 
-- which guarantees come from the language, from formal verification and from
-  hardware;
-- what lies inside and outside the trusted or verified boundary;
-- how capability delegation, revocation and driver/DMA isolation work and
-  what they cost;
-- what transfers to Tembrafo's x86-64 workstation (which has no CHERI
-  hardware). Verify the Apple MIE and x86 ChkTag leads only if they fit
-  cleanly; otherwise split R09 + hardware memory tagging into its own step.
+   Note which events Tembrafo must implement itself, since seL4 has no AMD
+   IOMMU driver.
+3. Compare native ownership with a driver VM for the same failure,
+   including interrupt routing, ACPI and power management in the
+   host-service inventory.
 
-Answer the [questions left to R05, R06 and R09](research/security/application.md#questions-left-to-r05r10).
-Add findings to [research/isolation/research.md](research/isolation/research.md)
-(or split per system if the note grows), link them from the backlog rows,
-and update [research/isolation/application.md](research/isolation/application.md)
-with a scoped verdict stating what R05, R06 and R09 change in the candidate
-layers. Defer the full per-component-class verdict until after the
-workstation boundary probe and R25 side-channel findings.
+Verdict: for each ownership model and device, state whether it can establish
+when the old frames may be released and when queues and I/O addresses may be
+reused, or mark the device unresolved. Also state whether it can restore
+unaffected clients, and what it leaves to trusted host code. Record results in
+the experiment README and the isolation application note.
 
 ## Candidates for later steps
 
-Ordered by the 2026-12-03 evaluation. Each evaluation may reorder, merge or
-drop them. Experiment candidates end with a proposed verdict. Before the run,
-the owner confirms it and sets any threshold, as in the
+Ordered by the second 2026-12-03 evaluation. Each evaluation may reorder,
+merge or drop them. Experiment candidates end with a proposed verdict. Before
+the run, the owner confirms it and sets any threshold, as in the
 [local-inference conditions](research/local-inference/application.md#three-conclusions-to-reach).
 
-- **Driver containment and recovery (I15, R08).** Directly follows up the
-  DMA-in-flight gap exposed in RedLeaf and Asterinas. First extend the
-  [revocation model](experiments/revocation/README.md) with candidate fixes
-  for `drop_in_flight` and `wrong_region`—incorporating the
-  [RedLeaf/Asterinas constraints](research/isolation/application.md#bearing-on-the-revocation-model)
-  (runtime-held untyped buffers, matching device-reported completion identity
-  against active submissions, non-`Drop` safety under `mem::forget`). Then
-  compare native (per-device IOMMU + IOTLB flush + PCIe FLR) and driver-VM
-  ownership when a driver fails with DMA outstanding, including interrupt
-  routing, ACPI and power management in the host-service inventory. Verdict:
-  for each ownership model, state whether it can establish that DMA has
-  stopped and restore unaffected clients, and what it leaves to trusted host
-  code.
 - **Boot a probe and measure isolation boundaries (R05, R06).** Boot a
   minimal Rust kernel in QEMU on the workstation with UEFI, serial output,
   paging and one interrupt. First check that QEMU runs with the Windows
@@ -93,11 +125,21 @@ the owner confirms it and sets any threshold, as in the
   Measure a call into another component in the same address space, a system
   call round trip, an address-space switch with and without PCID, and a
   message between two cores through shared memory—replacing RedLeaf's 2014
-  Haswell and Asterinas's PCID-disabled single-core VM baselines with local
-  Ryzen 7 5800X3D numbers. Cross-check guest timings against native
-  measurements. Keep the probe small and move it to the OS repository if it
-  grows into a kernel. Verdict: state which boundaries are cheap enough to
-  cross on every request and which only per batch.
+  Haswell, Asterinas's PCID-disabled single-core VM and Singularity's 2006
+  Athlon baselines with local Ryzen 7 5800X3D numbers. Cross-check guest
+  timings against native measurements. Keep the probe small and move it to
+  the OS repository if it grows into a kernel. Verdict: state which boundaries are cheap enough to
+  cross on every request and which only per batch. The result also feeds
+  the owner's
+  [decision on a wall-less application path](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first).
+- **Capability-layer property test (R06, I06).** Implements the owner's
+  [decision on kernel-core assurance](decision-log.md#2026-12-03---assure-the-kernel-core-with-safe-rust-and-tests-before-proof).
+  Model capability derivation, revocation and untyped memory in a small Rust
+  crate, distinguishing allocation past the watermark from whole-region
+  reset, and property-test seL4-style integrity and authority confinement,
+  as the seed's R06 experiment proposes. Verdict: state which invariants the type system
+  enforces, which need runtime checks or tests, and whether the model
+  justifies weighing selective proof.
 - **Security against hostile applications (R25–R32, I17–I19).** Verify the
   leads and write `research/security/research.md`. Go deep only on the five
   angles inside the threat model, and frame the threat-model question for the
