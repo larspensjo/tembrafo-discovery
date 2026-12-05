@@ -337,10 +337,18 @@ Statements marked *inference* are this project's reasoning.
   the frame. It holds its key and its I/O address. This follows the AMD
   procedure (AMD §2.4.1) and separates the owner's two questions. Only an IOMMU
   invalidation releases a frame. Completions and resets govern reuse of keys,
-  queues and I/O addresses. The model leaves gaps that the capability-layer
-  step is to close: merged submission and completion queues, unknown queue
-  numbers, handles from another runtime, teardown, address ranges and
-  payloads ([limits](../../experiments/revocation/README.md#containment-extension-i15-r08)).
+  queues and I/O addresses. The model left six gaps: merged submission and
+  completion queues, unknown queue numbers, handles from another runtime,
+  teardown, address ranges and payloads ([limits](../../experiments/revocation/README.md#containment-extension-i15-r08)).
+  The capability-layer step closed them in a copy of the runtime on
+  2026-12-04 and revised it after a review on 2026-12-05
+  ([results](../../experiments/capability-model/README.md#item-1-closing-the-containment-gaps)).
+  Those results come from chosen scenarios and one test per gap. Still
+  unverified: the rules under random operation sequences, the 16-completion
+  generation wrap, and whether a random test reports `forged_completion` as
+  a violation. The model
+  is still single-threaded and trusts IOMMU invalidation and reset evidence
+  as method calls.
 - **Matching needs three guards, each with a bound.** A completion must
   match the key the device reported and the generation bits in its CID, as
   Linux's NVMe driver already checks. The generation repeats after 16

@@ -162,3 +162,7 @@ found six further gaps, which the
   range.
 - **Payloads.** An outstanding command keeps no copy of its data. After
   `discard`, a lost write cannot be replayed.
+
+The six gaps were closed on 2026-12-04 in a copy of this runtime, leaving
+the results above reproducible:
+[capability model, item 1](../capability-model/README.md#item-1-closing-the-containment-gaps).

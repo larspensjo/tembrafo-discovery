@@ -68,11 +68,29 @@ I225-V and the RTX 3070 Ti stay unresolved under native ownership and in a
 driver VM alike. An adapter-wide GPU reset loses every client's device, and
 narrower GPU failures are unresolved. The remaining risk is a failed driver
 that reports an unfinished command as complete. The owner's review of the
-same day bounded these results and found six gaps in the model, which the
-next step takes up.
+same day bounded these results and found six gaps in the model.
 [Containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08) ·
 [Device evidence](research/isolation/device-recovery.md) ·
 [PCI topology](environment.md#pci-topology-and-dma-isolation)
+
+Later on 2026-12-04 the capability-layer step closed those six gaps, its
+first work item, in a copy of the runtime. Each gap's test failed on the
+unfixed copy and passes on the fixed one. Five failed at run time and the
+payload test failed to compile. Submission queues now share completion rings
+that only the runtime reads, and no caller supplies an epoch. A deleted
+queue's keys wait until its ring drains, and a controller reset retires
+every queue. Unknown queues are refused, handles are bound to their runtime,
+and teardown unmaps before it frees. A region maps at most one frame, and
+lost writes return their bytes for replay. `forged_completion` stays open.
+[Item 1 results](experiments/capability-model/README.md#item-1-closing-the-containment-gaps)
+
+A review on 2026-12-05 raised seven findings on that work. All held and
+were fixed, each shown failing first. The runtime now owns every frame's
+bytes, so a caller cannot free a mapped buffer. Every result names its
+queue and command identifier. Ring numbers are names, so no topology
+overflows. Re-creating a live queue is refused. The teardown-order and
+wrong-ring tests now fail on mutants that the old tests let through.
+[Review results](experiments/capability-model/README.md#review-of-2026-12-05)
 
 ## Next step
 
@@ -86,6 +104,13 @@ Question: do seL4-style integrity and authority confinement hold in a small
 Rust model of capability derivation, revocation, untyped memory and device
 mappings? Do the containment rules hold too, under random operation
 sequences rather than five chosen scenarios?
+
+*Status: item 1 below was done on 2026-12-04
+([results](experiments/capability-model/README.md#item-1-closing-the-containment-gaps))
+and revised after the review of 2026-12-05
+([review](experiments/capability-model/README.md#review-of-2026-12-05)).
+Continue with item 2, building on the fixed
+`experiments/capability-model/containment.rs`.*
 
 ### What is settled
 
@@ -121,16 +146,14 @@ sequences rather than five chosen scenarios?
 
 ### What the step should produce
 
-1. Model capabilities: derive, revoke and retype from untyped memory.
-   Distinguish allocation past the watermark from whole-region reset, as
-   seL4 17.0.0 does.
-2. Fold in the [containment runtime](experiments/revocation/containment.rs):
-   device mappings and outstanding commands as children, frame release only
-   after mapping removal, key and I/O address reuse, ring epochs. Start from
-   a copy, so that the revocation experiment's recorded results stay
-   reproducible.
-3. Close the six gaps the review found in that runtime
-   ([limits](experiments/revocation/README.md#containment-extension-i15-r08)):
+1. *Done on 2026-12-04.* First, close the six gaps the review found in the
+   [containment runtime](experiments/revocation/containment.rs)
+   ([limits](experiments/revocation/README.md#containment-extension-i15-r08)),
+   before anything else is built on it. Work on a copy, so that the
+   revocation experiment's recorded results stay reproducible. Give each gap
+   its own test, and show that the test fails on the unfixed copy before
+   making the fix. *The Project orchestration session set this order on
+   2026-12-04; the owner can overturn it.*
    - separate submission queues from a completion ring they may share. The
      ring's epoch changes only when it is drained or replaced, and a
      controller reset retires every queue;
@@ -141,6 +164,18 @@ sequences rather than five chosen scenarios?
    - enforce one frame per region, or reserve and quarantine whole ranges;
    - keep the payload of outstanding writes, so that retry-safe commands
      can be replayed.
+2. Model capabilities: derive, revoke and retype from untyped memory.
+   Distinguish allocation past the watermark from whole-region reset, as
+   seL4 17.0.0 does.
+3. Fold the [fixed runtime](experiments/capability-model/containment.rs)
+   into that model: device mappings and outstanding commands as children,
+   frame release only after mapping removal, key and I/O address reuse,
+   ring epochs. In the fixed runtime the device posts completions with
+   `post` and only the runtime reads them with `reap`. `delete_queue` and
+   `controller_reset` stand for reset evidence and return the commands they
+   retire, with each write's bytes. Every result names its queue and command
+   identifier. The runtime owns each frame's bytes, and its per-thread trace
+   records unmaps and frees in order. Ring numbers are names.
 4. Generate random operation sequences with a small built-in generator and
    a printed seed, so that `rustc` alone builds the test, with no crates and
    no `unsafe`. Include tag reuse past the 16-step generation wrap across
@@ -188,9 +223,12 @@ checks or tests, and whether the model justifies weighing selective proof.
 4. [What R05, R06 and R09 change](research/isolation/application.md#what-r05-r06-and-r09-change)
    and the
    [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
-5. The [containment extension](experiments/revocation/README.md#containment-extension-i15-r08)
-   and `containment.rs` (302 lines). `model.rs` is the earlier single-owner
-   model.
+5. The [item 1 results](experiments/capability-model/README.md#item-1-closing-the-containment-gaps)
+   and the fixed `experiments/capability-model/containment.rs` (650 lines,
+   156 of them tests). The
+   [containment extension](experiments/revocation/README.md#containment-extension-i15-r08)
+   explains the rules it inherits. `model.rs` there is the earlier
+   single-owner model.
 6. Only when a device rule needs its source: the
    [device recovery findings](research/isolation/device-recovery.md) and the
    AMD specification below.
