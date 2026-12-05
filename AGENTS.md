@@ -7,6 +7,9 @@ in a separate repository.
 When asked to continue from the last session, start with [handoff.md](handoff.md).
 For a named topic, use the [research backlog](research-backlog.md) to find prior work.
 
+Save actionable findings in `review/`. Review documents are temporary. Delete
+each one after its findings have been analyzed.
+
 ## Exploration
 
 - Evaluate concepts on their own merits before combining them. Treat conventional

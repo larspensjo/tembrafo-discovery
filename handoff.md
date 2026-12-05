@@ -92,6 +92,28 @@ overflows. Re-creating a live queue is refused. The teardown-order and
 wrong-ring tests now fail on mutants that the old tests let through.
 [Review results](experiments/capability-model/README.md#review-of-2026-12-05)
 
+Later on 2026-12-05, item 2 built the capability model on its own, in
+`capabilities.rs`. Eleven rules govern derivation, revocation, retype and
+transfer. They follow the seL4 17.0.0 source, with frame rights from its
+x86 code, except rule 9's receiver check and rule 11's frame bounds, which
+are the model's own. While a region has children, allocation goes past its
+watermark. Once none remain, a reset zeroes the region. Each rule's test
+failed first on a version without the rules. A build that undoes that rule
+alone fails it again. All such builds compiled, so the compiler enforces
+none of the rules. Unlike seL4, the model makes every copy a child of its
+source, so revoking a copy also deletes the copies made from it.
+[Item 2 results](experiments/capability-model/README.md#item-2-the-capability-model)
+
+A review of item 2 on 2026-12-05 raised seven findings. All held and were
+fixed, each shown failing first. A frame capability without Read can no
+longer write, as on x86. A transfer keeps the sent capability's rights, so
+a sender narrows them by deriving a copy first. The README states that the
+harness supplies the acting subject and the model trusts it. New tests
+cover a copy's inherited watermark, the revocation of a plain copy, and
+both endpoint-rights checks; the four mutants that the old tests let
+through now fail. The isolation topic note links the results.
+[Review of item 2](experiments/capability-model/README.md#review-of-item-2-2026-12-05)
+
 ## Next step
 
 **Capability-layer property test with device children (R06, I06, I15).**
@@ -109,8 +131,14 @@ sequences rather than five chosen scenarios?
 ([results](experiments/capability-model/README.md#item-1-closing-the-containment-gaps))
 and revised after the review of 2026-12-05
 ([review](experiments/capability-model/README.md#review-of-2026-12-05)).
-Continue with item 2, building on the fixed
-`experiments/capability-model/containment.rs`.*
+Item 2 was done on 2026-12-05
+([results](experiments/capability-model/README.md#item-2-the-capability-model))
+and revised after the owner's review that day
+([review](experiments/capability-model/README.md#review-of-item-2-2026-12-05)).
+The owner set the order: items 3 and 4 follow only on the owner's word,
+after the owner has reviewed item 2. Item 3 builds on
+`experiments/capability-model/capabilities.rs` and the fixed
+`containment.rs`.*
 
 ### What is settled
 
@@ -164,13 +192,14 @@ Continue with item 2, building on the fixed
    - enforce one frame per region, or reserve and quarantine whole ranges;
    - keep the payload of outstanding writes, so that retry-safe commands
      can be replayed.
-2. Model capabilities: derive, revoke and retype from untyped memory.
-   Distinguish allocation past the watermark from whole-region reset, as
-   seL4 17.0.0 does.
+2. *Done on 2026-12-05, revised after the owner's review that day.* Model
+   capabilities: derive, revoke and retype from untyped memory. Distinguish allocation past the watermark from
+   whole-region reset, as seL4 17.0.0 does.
 3. Fold the [fixed runtime](experiments/capability-model/containment.rs)
-   into that model: device mappings and outstanding commands as children,
-   frame release only after mapping removal, key and I/O address reuse,
-   ring epochs. In the fixed runtime the device posts completions with
+   into [that model](experiments/capability-model/capabilities.rs):
+   device mappings and outstanding commands as children, frame release
+   only after mapping removal, key and I/O address reuse, ring epochs. In
+   the fixed runtime the device posts completions with
    `post` and only the runtime reads them with `reap`. `delete_queue` and
    `controller_reset` stand for reset evidence and return the commands they
    retire, with each write's bytes. Every result names its queue and command
@@ -223,9 +252,13 @@ checks or tests, and whether the model justifies weighing selective proof.
 4. [What R05, R06 and R09 change](research/isolation/application.md#what-r05-r06-and-r09-change)
    and the
    [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
-5. The [item 1 results](experiments/capability-model/README.md#item-1-closing-the-containment-gaps)
-   and the fixed `experiments/capability-model/containment.rs` (650 lines,
-   156 of them tests). The
+5. The [item 2 results](experiments/capability-model/README.md#item-2-the-capability-model)
+   with its [review](experiments/capability-model/README.md#review-of-item-2-2026-12-05),
+   and `experiments/capability-model/capabilities.rs` (822 lines, 291 of
+   them tests). Then the
+   [item 1 results](experiments/capability-model/README.md#item-1-closing-the-containment-gaps)
+   and the fixed `experiments/capability-model/containment.rs` (790 lines,
+   192 of them tests). The
    [containment extension](experiments/revocation/README.md#containment-extension-i15-r08)
    explains the rules it inherits. `model.rs` there is the earlier
    single-owner model.

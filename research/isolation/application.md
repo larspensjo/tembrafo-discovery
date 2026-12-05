@@ -477,7 +477,14 @@ Open items from this step:
   capability derivation, revocation and untyped memory be property-tested,
   distinguishing allocation past the watermark from whole-region reset,
   against seL4-style integrity and authority confinement, and which
-  invariants does the type system catch without tests?
+  invariants does the type system catch without tests? *Partly prepared
+  2026-12-05:* a [safe-Rust capability model](../../experiments/capability-model/README.md#item-2-the-capability-model)
+  passes eleven chosen scenarios, one per rule for derivation, revocation,
+  retype from untyped memory, transfer and frame access. Each fails on a
+  build that breaks its rule. The compiler enforces none of the eleven;
+  private fields only stop callers from forging capabilities. No property
+  test has run, so whether integrity and authority confinement hold is
+  still open.
 - **Hardware memory tagging:** Apple states that its EMTE-based protection
   runs on A19 and M5 processors, while x86 ChkTag had no published
   specification or silicon on 2026-12-03. If ChkTag ships, could tagging
