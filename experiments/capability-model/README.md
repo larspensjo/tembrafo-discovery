@@ -1095,8 +1095,21 @@ mapping is deleted; `break_quarantine` and `break_quarantine_posted` in
   `break_receiver_read`, `break_transfer_rights` and `break_bounds`.
 - The harness reads physical memory through `physical()`, an accessor that
   only the oracle uses. The model's subjects cannot call it.
-- `properties_harness.rs` has 1,579 lines, over the 1,000-line mark at
-  which the project splits Rust files. A move-only split is a follow-up.
+- Every build still compiles `properties.rs` alone with `rustc`. Since
+  2026-12-06 the harness in `properties_harness.rs` includes five files of
+  its own module: `properties_harness_runs.rs` (configurations, runs and
+  scenarios), `properties_harness_report.rs` (properties, build settings
+  and violations), `properties_harness_steps.rs` (operations and their
+  generator), `properties_harness_apply.rs` (applying a step to the model
+  and the record) and `properties_harness_device_record.rs` (the device's
+  command record). The split moved code without changing it; only
+  `harness::Summary`, which no caller names, is no longer re-exported. On
+  2026-12-06, on the same workstation and compiler, the tests, the
+  summary run, a single-seed replay, the 29 builds of the recipe and the
+  `break_epoch` replay gave the same output, line for line apart from
+  thread ids, in 32 builds before the split and 32 after. Free memory
+  before them was between 5,038 and 7,349 MB; the guard twice waited a
+  minute below 5,000 MB.
 
 Before the review, the files had 98 lines (`properties.rs`) and 1,343 lines
 (`properties_harness.rs`); `devices_caps.rs` grew from 879 to 939. The

@@ -225,10 +225,10 @@ Three candidates were compared before the owner set that priority:
    [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08),
    but those rows decide only which devices can be recovered. They do not
    affect the two-paths decision. It can run beside the probe.
-3. **Capability-layer follow-ups.** These close the lost-payload gap, add
-   a faulty-device mode so that the random test covers the ring and
-   generation checks, and split `properties_harness.rs`. Each is small,
-   but none answers a new question.
+3. **Capability-layer follow-ups.** These close the lost-payload gap and
+   add a faulty-device mode so that the random test covers the ring and
+   generation checks. Each is small, but none answers a new question. The
+   move-only split of `properties_harness.rs` was done on 2026-12-06.
 
 Recommendation: the boundary probe, with the Linux observation alongside
 if the owner has time.
@@ -412,15 +412,14 @@ the run, the owner confirms it and sets any threshold, as in the
   unit with the chipset's USB and SATA controllers. The result settles the
   open capability rows of the
   [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
-- **Capability-layer follow-ups (R06, I06, I15).** Three small items from
-  the 2026-12-06 verdict. First, return a lost write's bytes only to its
-  submitter, or only to a subject with Read on the frame, and show that
-  the random test's count of such writes drops to zero. Second, add a
-  faulty-device mode in which the device may post late, duplicate or
-  misdirected completions, so that `break_wrong_ring` and
-  `break_generation` fail the random test. Third, split
-  `properties_harness.rs` (1,579 lines) move-only, after the owner
-  commits item 4. Verdict: state whether the payload rule closes the gap
+- **Capability-layer follow-ups (R06, I06, I15).** Two small items from
+  the 2026-12-06 verdict; the third, a move-only split of
+  `properties_harness.rs`, was done the same day. First, return a lost
+  write's bytes only to its submitter, or only to a subject with Read on
+  the frame, and show that the random test's count of such writes drops
+  to zero. Second, add a faulty-device mode in which the device may post
+  late, duplicate or misdirected completions, so that `break_wrong_ring`
+  and `break_generation` fail the random test. Verdict: state whether the payload rule closes the gap
   without breaking replay. For the faulty-device mode, report the
   generation widths and the lateness the run exercised, counted as the
   number of times a tag was reused before a late entry arrived. A g-bit
