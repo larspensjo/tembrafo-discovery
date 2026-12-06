@@ -343,7 +343,10 @@ Statements marked *inference* are this project's reasoning.
   The capability-layer step closed them in a copy of the runtime on
   2026-12-04 and revised it after a review on 2026-12-05
   ([results](../../experiments/capability-model/README.md#item-1-closing-the-containment-gaps)).
-  Those results come from chosen scenarios and one test per gap. Still
+  Later on 2026-12-05 it folded the fixed runtime into the capability
+  model, with device mappings as children of frame capabilities
+  ([item 3](../../experiments/capability-model/README.md#item-3-devices-in-the-capability-model)).
+  Those results come from chosen scenarios, one test per gap or rule. Still
   unverified: the rules under random operation sequences, the 16-completion
   generation wrap, and whether a random test reports `forged_completion` as
   a violation. The model
@@ -482,9 +485,15 @@ Open items from this step:
   passes eleven chosen scenarios, one per rule for derivation, revocation,
   retype from untyped memory, transfer and frame access. Each fails on a
   build that breaks its rule. The compiler enforces none of the eleven;
-  private fields only stop callers from forging capabilities. No property
-  test has run, so whether integrity and authority confinement hold is
-  still open.
+  private fields only stop callers from forging capabilities. A
+  [second version](../../experiments/capability-model/README.md#item-3-devices-in-the-capability-model)
+  adds devices. A device mapping is a capability under the frame
+  capability it maps, so a frame's region resets only after its mappings
+  are removed and invalidated. An outstanding command then holds its key
+  and I/O address but not the frame. Eight device rules pass their chosen
+  scenarios, and each fails on a build that breaks it alone. Again the
+  compiler enforces none. No property test has run, so whether integrity
+  and authority confinement hold is still open.
 - **Hardware memory tagging:** Apple states that its EMTE-based protection
   runs on A19 and M5 processors, while x86 ChkTag had no published
   specification or silicon on 2026-12-03. If ChkTag ships, could tagging

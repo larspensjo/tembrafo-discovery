@@ -7,7 +7,8 @@ whether the driver containment rules hold under random operation sequences.
 Its first work item closes the six gaps the owner's review of 2026-12-04
 found in the [containment runtime](../revocation/README.md#containment-extension-i15-r08),
 before anything is built on it. Its second work item models capabilities
-on their own. Items 1 and 2 have run so far.
+on their own, and its third folds the runtime into that model. Items 1 to 3
+have run so far.
 
 ## Item 1: closing the containment gaps
 
@@ -187,9 +188,10 @@ from untyped memory follow seL4 17.0.0's rules, telling allocation past the
 watermark apart from whole-region reset, with each rule's test shown failing
 on a version that breaks that rule?
 
-`capabilities.rs` stands alone. It does not use `containment.rs` yet: item 3
-of the step folds the runtime in, with device mappings and outstanding
-commands as children. The file uses no `unsafe`. It was revised after the
+`capabilities.rs` stands alone and does not use `containment.rs`. Item 3
+folds the runtime into a copy of it,
+[`devices.rs`](#item-3-devices-in-the-capability-model), and leaves this
+file unchanged. The file uses no `unsafe`. It was revised after the
 [review of item 2](#review-of-item-2-2026-12-05).
 
 ### What the model contains
@@ -418,9 +420,328 @@ except the old signature's.
 - Rule 9's receiver check stands in for an IPC rendezvous. Who may send to
   whom is fixed only by which endpoint capabilities subject 0 hands out.
 
+## Item 3: devices in the capability model
+
+Can the fixed device runtime be folded into the capability model? Device
+mappings must become children of frame capabilities, a frame must be
+reclaimed only after its mappings are removed, and the runtime's rules on
+keys, I/O addresses and ring epochs must still hold. Each new rule's test
+must fail on a version without the rule, and each rule's mutant must fail
+that test and no other.
+
+`devices.rs` is a copy of `capabilities.rs` with the runtime of
+`containment.rs` folded in. Both sources stay as recorded, so that items 1
+and 2 remain reproducible. The copy keeps rules 1 to 11 and their eleven
+tests unchanged, but not their mutants. The file uses no `unsafe`.
+
+### What the fold changes
+
+- **Devices.** `boot_with_devices` gives subject 0 a capability to device n
+  in slot `subjects + n`. A device has its own IOMMU domain and the queues
+  and completion rings of `containment.rs`. Retype cannot make one.
+- **Mappings.** `map` takes a device capability and a frame capability. It
+  makes a mapping capability: a child of the frame capability, with that
+  capability's rights, at an I/O address that the kernel allocates in the
+  device's domain. Two operations remove the mapping: deleting the mapping
+  capability, or revoking a capability above it, such as the frame
+  capability given to `map`. Revoking the mapping capability itself
+  removes only its descendants, and the mapping stays. A copy of a mapping
+  capability is an unmapped frame capability.
+- **Frames.** The runtime no longer owns buffers. A frame is an object in
+  untyped memory, reclaimed when its region resets. A region resets only
+  when it has no descendants left, and a live mapping is one.
+- **Commands.** `submit` takes a device capability and a mapping
+  capability. The command records its queue, its command identifier, its
+  I/O address and, for a write, a copy of the whole frame as it is at
+  submission. It is not a capability
+  and does not hold the frame. Once its mapping is gone, it holds only its
+  key and its I/O address, as the
+  [containment verdict](../../research/isolation/application.md#driver-containment-and-recovery-i15-r08)
+  refined the children rule.
+- **Device and kernel side.** `post`, `dma_read` and `dma_write` stand for
+  the device, and `reap` for the kernel reading a ring. They take a device
+  number. `delete_queue`, `recreate_queue` and `controller_reset` need the
+  device capability and stand for reset evidence, as before.
+- **Trace.** A per-thread trace records each removed translation
+  (`Unmapped`) and each region reset (`Reset`), in order.
+
+The six gaps of item 1 map onto the new rules:
+
+- Shared rings and epochs (gap 1) are rules 18 and 19.
+- Unknown numbers (gap 2) are refused in rule 15's test, and entries on
+  the wrong ring in rule 17's.
+- A handle from another runtime (gap 3) becomes a mapping in another
+  device's domain, refused by rule 15.
+- Teardown (gap 4) splits in two. Reusing a frame during a run becomes
+  revoke: rules 12 and 13 make a frame wait for the removal of its
+  mappings. The ordinary run ends by revoking its untyped region, which
+  removes the last mapping before the region resets. Shutdown is not
+  covered. Dropping `Space` discards the memory and the simulated device
+  together without recording an unmap, so item 1's guarantee for a runtime
+  dropped while a device outlives it has no counterpart here.
+- One frame per region (gap 5) is now structural: a frame object is one
+  4 KiB page, and a mapping maps one frame.
+- Payloads (gap 6) are rule 19.
+
+### Device rules
+
+Rules 12 to 14 follow the seL4 17.0.0 x86 source ([`iospace.c`][iospace]
+and the x86-64 [`objecttype.c`][objecttype64]), read on 2026-12-05. Rules
+15 to 19 carry over the runtime's rules from item 1. Each mutant undoes
+one rule, or one part of a rule, when the file is built with
+`--cfg <mutant>`.
+
+| Rule | Source | Mutant | Tests failed on the mutant |
+| --- | --- | --- | --- |
+| 12. A mapping is a capability, the child of the frame capability it maps. It holds the frame like any descendant: the region does not reset under it, and revoking an ancestor, including that frame capability, removes it. A copy of a mapping capability is an unmapped frame capability. | Child: the model's own, as seL4 maps the frame capability itself. Copy: `Mode_deriveCap`, x86-64 objecttype.c 66–68 | `break_map_child`: the mapping has no parent | 12 |
+| | | `break_map_parent`: the mapping goes beside the frame capability, under its parent | 12 |
+| | | `break_copy_mapping`: a copy claims the mapping too | 12 |
+| 13. Removing a mapping, by delete or revoke, removes and invalidates the device's translation. | `Mode_finaliseCap`, x86-64 objecttype.c 102–117, calls `unmapIOPage`, iospace.c 464–499; AMD IOMMU rev. 3.05, §2.4.1 | `break_invalidate`: leave the translation | 13 |
+| 14. The device may read a mapped frame only if the mapping has Read, and write it only with Write too. A kernel-only frame capability cannot be mapped. | `decodeX86IOMapInvocation`, iospace.c 382–391, without its rights mask: write-only DMA is outside this experiment (see below) | `break_map_rights`: the device may always write | 14 |
+| 15. A command goes to a device only through a mapping into that device's own domain. | The model's own (item 1, gap 3) | `break_wrong_device`: accept another device's mapping | 15 |
+| 16. An outstanding command holds its I/O address after its mapping is removed, until the command retires. Its frame is released anyway. | Item 1's refinement of the children rule; AMD §2.4.1 | `break_quarantine`: only mappings hold an address | 16 |
+| | | `break_quarantine_last`: a retiring command releases the address while another still names it | 16 |
+| 17. A completion retires at most one command: the one its key names, if that queue completes on the ring the entry came from and the CID's generation bits match. | NVMe 2.3, §4.2, and Linux's NVMe generation counter (item 1) | `break_wrong_ring`: accept an entry from another ring | 17 |
+| | | `break_generation`: ignore the generation bits | 17 |
+| 18. A deleted queue returns, and reuses its keys, only after its own ring has been drained or replaced. | NVMe 2.3, §5.3.4 (item 1) | `break_epoch`: skip the epoch check | 18 |
+| | | `break_epoch_any`: draining any of the device's rings counts | 18 |
+| 19. A controller reset retires every queue's commands and replaces every ring, discarding unread entries. A lost write returns the whole frame as it was at submission. | NVMe 2.3, §3.7.2 (item 1) | `break_payload`: a write keeps no copy | 19 |
+| | | `break_payload_prefix`: a write keeps its first 16 bytes | 19 |
+| | | `break_reset_rings`: keep the unread entries | 19 |
+| | | `break_reset_scope`: reach only the first ring and queue | 19 |
+
+Each test was written so that it exercises only its own rule's failure.
+Rule 13's test therefore removes mappings with `delete`. A check of
+invalidation through `revoke` would also fail on `break_map_child`,
+because revoke would no longer reach the mapping. Rule 12's test checks
+that revoke deletes the mapping capability, and the ordinary run checks
+that the translation goes with it. Both paths call the same removal code.
+
+The five mutants added after the
+[review of item 3](#review-of-item-3-2026-12-06) mark gaps that the first
+tests let through.
+
+Some checks have no mutant. They refuse unknown device, queue and ring
+numbers, a device as a retype target, and a kernel-only frame capability
+in `map`. Without them a call would panic or return another error. Without
+the last, the mapping would grant the device nothing.
+
+### Where the fold departs from seL4 and from item 1
+
+- **Mapping as a child.** seL4 maps the frame capability itself, refuses
+  one that is already mapped (iospace.c 333–338), and lets the caller choose
+  the I/O address. The model makes each mapping a new capability under the
+  frame capability and lets the kernel choose the address, as
+  `containment.rs` did, so that it can quarantine the address. A seL4 user
+  can copy the frame capability and map the copy, but the trees then differ
+  in who can remove the mapping by revocation. In seL4 the mapped copy is
+  itself the mapping. Revoking it removes nothing, and revoking a plain
+  copy above it removes nothing either, because seL4 places an entry under
+  its source only when the source is revocable (`isMDBParentOf`, cnode.c
+  775–789). Only deleting the mapped copy, or revoking a revocable
+  ancestor such as the retyped frame capability or its untyped capability,
+  removes the mapping. In the model, revoking any capability above the
+  mapping capability removes it, including a plain copy given to `map`, as
+  item 2's [copy tree](#where-the-model-departs-from-sel4) implies. Rule
+  12's test revokes such a copy and checks that a sibling copy's mapping
+  survives.
+- **Rights.** seL4's I/O map takes a rights mask. The model takes none: a
+  mapping has its frame capability's rights, and a subject that wants
+  fewer derives a restricted copy first, as for transfers. That covers
+  read-only DMA but not write-only DMA. seL4 can give the device a
+  write-only translation of a read/write frame by asking for Write alone
+  (iospace.c 385–389). In the model a frame capability without Read is
+  kernel-only, as on x86, and `map` refuses it. A device that only fills
+  a buffer therefore receives Read too: more authority than seL4 would
+  grant. Write-only DMA is outside this experiment.
+- **Devices.** seL4 on x86 supports only Intel VT-d and has no device
+  queues. The queue, ring and command rules are the runtime's, from NVMe.
+- **Revoking a device capability** removes only its copies. Mappings made
+  through it stay under their frames, and their commands stay outstanding.
+  To cut a device off a frame, a subject revokes the frame. The device
+  capability's rights are not checked.
+- **Commands and DMA.** In `containment.rs` the runtime owned each buffer
+  and `teardown` ended a run. Here the frames belong to the capability
+  model, and revoke takes teardown's place within a run, but not at
+  shutdown (see the gap 4 entry above). The item 1 builds that had to fail
+  to compile (`client_frees`, `forge_handle`, `borrowed_buffer`) have no
+  counterpart: capabilities are private, as in item 2. The tests call
+  `dma_read` and `dma_write` themselves. A command's operation and I/O
+  address are bookkeeping and do not move bytes.
+- **Replay.** A write's payload is the frame as it was at submission. A
+  holder of a write capability can change the frame afterwards, and a
+  device's `dma_read` sees the current bytes. A replay therefore resends
+  the bytes the device saw only if the frame stayed unchanged while the
+  write was outstanding. The model does not enforce that.
+
+### Command
+
+Run from this directory in PowerShell on the same workstation and compiler
+as items 1 and 2. On the shared host every build must refuse to start
+with less than 5,000 MB of free memory, so the recipe calls `rustc` only
+through `Invoke-GuardedRustc`, which checks just before each build and
+stops the recipe when it refuses. The session ran the same `rustc` and
+executable commands from Git Bash, behind the same check.
+
+```powershell
+function Invoke-GuardedRustc {
+    $freeMb = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
+    if ($freeMb -lt 5000) { throw "Refused: $freeMb MB free, below 5,000 MB" }
+    rustc @args
+}
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force build | Out-Null
+Invoke-GuardedRustc --test -D warnings devices.rs -o build\devices_test.exe
+if ($LASTEXITCODE -eq 0) { .\build\devices_test.exe --test-threads=1 }
+Invoke-GuardedRustc -D warnings devices.rs -o build\devices.exe
+if ($LASTEXITCODE -eq 0) { .\build\devices.exe }
+Invoke-GuardedRustc -D warnings --cfg forged_completion devices.rs -o build\dev_forged_completion.exe
+if ($LASTEXITCODE -eq 0) { .\build\dev_forged_completion.exe }
+# Each mutant must fail its own rule's test and no other.
+$mutants = 'break_map_child', 'break_map_parent', 'break_copy_mapping',
+    'break_invalidate', 'break_map_rights', 'break_wrong_device',
+    'break_quarantine', 'break_quarantine_last', 'break_wrong_ring',
+    'break_generation', 'break_epoch', 'break_epoch_any', 'break_payload',
+    'break_payload_prefix', 'break_reset_rings', 'break_reset_scope'
+foreach ($m in $mutants) {
+    Invoke-GuardedRustc --test -D warnings --cfg $m devices.rs -o "build\dev_$m.exe"
+    if ($LASTEXITCODE -eq 0) { & ".\build\dev_$m.exe" --test-threads=1 }
+}
+```
+
+The `throw` ends the recipe at the refused build. Run it again once memory
+recovers; builds that already finished can be skipped.
+
+### Results on 2026-12-05
+
+These results are for the version before the review of item 3. The
+[next section](#review-of-item-3-2026-12-06) records what the review
+changed.
+
+- **Red phase.** The eight device tests were written first, against a base
+  version that had the device operations but none of rules 12 to 19. All
+  eight failed, each at an assertion about its own rule, and the eleven
+  item 2 tests passed. A copy of a mapping capability carried the mapping
+  (rule 12). The device wrote through a deleted mapping (13) and through a
+  read-only one (14). Device 1 accepted a command through device 0's
+  mapping (15). A new mapping took the I/O address an outstanding command
+  named (16). A stale completion retired the command that reused its tag
+  (17). A deleted queue returned before its ring drained (18). A lost
+  write came back without its bytes (19). The base version is not kept;
+  the mutants reproduce each failure.
+- **Tests.** 19 passed, 0 failed.
+- **Ordinary build.** It printed six `ok` lines and exited 0. A driver
+  maps its copy of a frame. Revoking the frame removes the mapping, and the
+  device faults. The frame is reclaimed and zeroed while its I/O address
+  stays held for two outstanding commands. Deleting the queue releases the
+  address and returns the write's bytes. The queue returns after its ring
+  drains and reuses the key. A controller reset discards an unread
+  completion.
+- **Mutants.** All eleven compiled without warnings. Each failed its own
+  rule's test, at an assertion about that rule, and passed the other 18.
+- **`forged_completion`.** It compiled and printed "forged completion
+  accepted: address reused" after the six `ok` lines. When the driver can
+  write the ring, a completion for an unfinished command releases the
+  command's I/O address, which the next mapping takes. The fold does not
+  close this open risk.
+
+The compiler enforces none of rules 12 to 19, since every mutant compiled.
+The type system still keeps capabilities, mappings and commands inside the
+model: a caller names slot, device, queue and ring numbers only.
+
+`devices.rs` has 1,504 lines. The model takes 858, the ordinary run 93,
+item 2's tests 291 and the device tests 260. Each of the 15 builds
+compiled at the first attempt: the red build, the tests, the ordinary
+build, the eleven mutants and `forged_completion`. The red build warned
+that `invalidate` was not yet used; every other build ran with
+`-D warnings`. One authoring defect was found by reading before the first
+build: rule 19's stale entry named the read's key, but the command that
+reuses a key after a reset takes tag 0, the write's. The guard refused two
+attempts at 4,639 and 4,710 MB free while other worktrees compiled. They
+ran once memory recovered. Free memory before the builds was between 5,104
+and 8,003 MB. Authoring and verification times were untracked.
+
+### Review of item 3, 2026-12-06
+
+A review of the staged item 3 version raised eight findings: five on what
+the README claims and three on gaps in the checks. Each held when checked
+against the code and the seL4 17.0.0 source. None found a defect in the
+rules themselves, so the model's behaviour is unchanged. Before any test
+changed, five new mutants for the coverage gaps were added and run against
+the old tests.
+
+| Finding | Version before the review | Fix |
+| --- | --- | --- |
+| 1. Revoking a mapping | The README said that revoking the mapping capability removes the mapping. `revoke` keeps the named capability and deletes only its descendants, so the mapping stayed. | The README names the two ways to remove a mapping: deleting it, or revoking a capability above it. Rule 12 revokes a mapping capability and checks that it stays mapped. |
+| 2. The tree in seL4 | The README said that a seL4 user gets the same tree by copying a frame capability and mapping the copy. In seL4, revoking a plain copy reaches nothing (`isMDBParentOf`). Rule 12 deleted the copies before revoking, so it could not show which capability the mapping hung under (`break_map_parent`). | The README says which ancestors can remove a mapping in each system. Rule 12 maps two plain copies, revokes one, and checks that its mapping goes, that the copy stays and that the sibling's mapping survives. |
+| 3. Write-only DMA | Rule 14 was credited to seL4's I/O map, which can give a device a write-only translation of a read/write frame. The model cannot. | The rules table and the departures mark write-only DMA as outside the experiment. A device that only fills a buffer gets Read too. |
+| 4. Teardown | The README said that revoke replaces item 1's teardown. The ordinary run ended with a frame still mapped. | The ordinary run ends by revoking its untyped region with a command outstanding. The trace shows the unmap before the reset, and the address stays held. The README marks shutdown with a device that outlives the model as not modelled. |
+| 5. Replay | The README promised the bytes a write was submitted with. The device reads the frame's current bytes, so the two differ if the frame changes. Rule 19 compared three of the 4,096 bytes (`break_payload_prefix`). | The README says that a replay matches what the device read only if the frame stayed unchanged. Rule 19 writes distinguishable bytes through the last offset and compares the whole payload. |
+| 6. Two retirements | Rule 16 used one command. The ordinary run's two-command check read `quarantined()`, which never consults the allocator (`break_quarantine_last`). | Rule 16 submits two commands, retires one, maps a new frame and checks the address it gets. It checks reuse again after the second retires. |
+| 7. Ring scope | Rule 18 had one ring. Rule 19 reset one queue on one ring (`break_epoch_any`, `break_reset_scope`). | Rule 18 adds a second ring and checks that draining it leaves the deleted queue blocked. Rule 19 puts a command and an unread entry on each of two rings and checks both queues' results and both rings after the reset. |
+| 8. Recipe | The PowerShell command called `rustc` directly, skipping the host's 5,000 MB check. | Every build goes through `Invoke-GuardedRustc`, which throws and ends the recipe when memory is short. The session checked the function with `rustc --version` and a forced refusal. |
+
+Results on 2026-12-06, on the same workstation and compiler, every build
+with `-D warnings`:
+
+- **Gap check.** With the five new mutants added and the tests unchanged,
+  the old tests passed 19 of 19 on the unmutated build and on each mutant.
+- **Tests.** With the strengthened tests, 19 passed, 0 failed, on the
+  unmutated build. The new assertions check behaviour that the version
+  before the review already had, so no assertion failed on it; the gap
+  mutants are their red phase.
+- **Ordinary build.** It printed seven `ok` lines and exited 0. The new
+  last line reads "revoking the region removed the last mapping before its
+  reset, 0x2000 held".
+- **Mutants.** All sixteen compiled. Each failed its own rule's test at an
+  assertion about that rule, and passed the other 18. `break_map_child` now
+  fails first at the revoked copy whose mapping survives.
+- **`forged_completion`.** It still prints "forged completion accepted:
+  address reused", then the end-of-run line.
+
+`devices.rs` now has 1,591 lines: the model 892, the ordinary run 109,
+item 2's tests 291 and the device tests 297. The review took 25 builds:
+six for the gap check, the tests, the ordinary build, the sixteen mutants
+and `forged_completion`. Each compiled at the first attempt. Builds waited
+for free memory to reach 5,100 MB, and free memory before them was between
+5,238 and 5,872 MB. The gap-check copy, with the old tests, is not kept;
+the staged version of `devices.rs` has those tests.
+
+### Limits
+
+- The device tests are eight chosen scenarios. Random operation sequences, the
+  16-completion generation wrap and checks against an independent record
+  of the device's work are items 4 and 5 of the step.
+- `forged_completion` stays open, as the
+  [containment verdict](../../research/isolation/application.md#driver-containment-and-recovery-i15-r08)
+  records.
+- Invalidation through revoke is checked by the ordinary run, not by a
+  test, for the reason given under the rules table.
+- Shutdown with a device that outlives the model is not modelled, so
+  item 1's teardown guarantee has no counterpart.
+- Write-only DMA is outside the experiment. A device that only fills a
+  buffer gets Read as well.
+- A replayed write resends the frame as it was at submission, which
+  matches what the device read only if the frame stayed unchanged.
+- The model is single-threaded, with no interrupts. IOMMU invalidation,
+  queue deletion and controller reset are trusted method calls, as in
+  item 1. The model also trusts the acting subject, as in item 2.
+- A lost write's copy is the whole 4 KiB frame. The model does not decide
+  whether a command is retry-safe.
+- `delete_queue` and `controller_reset` return lost writes' bytes to
+  whichever subject presents the device capability. The model does not
+  check that this subject may read the frames the writes came from. An
+  authority-confinement check in item 4 should count that path.
+- The 32-bit epoch counter would panic on overflow in a debug build after
+  about 2^32 drains or resets.
+- `devices.rs` is long for one file, because every build compiles a
+  single file with `rustc` alone.
+
 [untyped]: https://github.com/seL4/seL4/blob/17.0.0/src/object/untyped.c
 [cnode]: https://github.com/seL4/seL4/blob/17.0.0/src/object/cnode.c
 [objecttype]: https://github.com/seL4/seL4/blob/17.0.0/src/object/objecttype.c
 [boot]: https://github.com/seL4/seL4/blob/17.0.0/src/kernel/boot.c
 [thread]: https://github.com/seL4/seL4/blob/17.0.0/src/kernel/thread.c
 [vspace]: https://github.com/seL4/seL4/blob/17.0.0/src/arch/x86/kernel/vspace.c
+[iospace]: https://github.com/seL4/seL4/blob/17.0.0/src/arch/x86/object/iospace.c
+[objecttype64]: https://github.com/seL4/seL4/blob/17.0.0/src/arch/x86/64/object/objecttype.c

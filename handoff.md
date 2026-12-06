@@ -114,6 +114,34 @@ both endpoint-rights checks; the four mutants that the old tests let
 through now fail. The isolation topic note links the results.
 [Review of item 2](experiments/capability-model/README.md#review-of-item-2-2026-12-05)
 
+Later on 2026-12-05 the owner confirmed item 3, which folded the fixed
+runtime into a copy of the capability model, `devices.rs`. A device
+mapping is now a capability under the frame capability it maps, so a
+frame's region resets only after its mappings are removed and invalidated.
+A copy of a mapping is unmapped, and a mapping grants the device only the
+frame capability's rights, as in seL4's x86 code. An outstanding command
+holds its key and I/O address but not its frame. The runtime's rules on
+devices, completions, ring epochs and lost writes carry over. Each of the
+eight new rules' tests failed first on a version without the rules. Each
+of eleven builds that undoes one rule, or one part of a rule, fails that
+rule's test and no other. All compiled, so the compiler enforces none of
+the rules. `forged_completion` stays open.
+[Item 3 results](experiments/capability-model/README.md#item-3-devices-in-the-capability-model)
+
+A review of item 3 on 2026-12-06 raised eight findings. All held. None
+changed a rule, so the model behaves as before; the fixes are in the
+README and the tests. A mapping is removed by deleting it or by revoking a
+capability above it, not by revoking itself. In seL4, revoking a plain
+copy reaches nothing. Write-only DMA, which seL4 allows, is outside the
+model, and shutdown with a device that outlives the model is not
+modelled. A replay matches what the device read only if the frame stayed
+unchanged. Five new mutants passed the old tests and fail the
+strengthened ones, each in its own rule's test alone. They cover the copy
+a mapping hangs under, an address released between two retirements,
+draining an unrelated ring, the reset's reach across rings, and the whole
+payload. The README's build recipe now enforces the 5,000 MB check.
+[Review of item 3](experiments/capability-model/README.md#review-of-item-3-2026-12-06)
+
 ## Next step
 
 **Capability-layer property test with device children (R06, I06, I15).**
@@ -135,10 +163,12 @@ Item 2 was done on 2026-12-05
 ([results](experiments/capability-model/README.md#item-2-the-capability-model))
 and revised after the owner's review that day
 ([review](experiments/capability-model/README.md#review-of-item-2-2026-12-05)).
-The owner set the order: items 3 and 4 follow only on the owner's word,
-after the owner has reviewed item 2. Item 3 builds on
-`experiments/capability-model/capabilities.rs` and the fixed
-`containment.rs`.*
+Item 3 was done later that day, on the owner's word
+([results](experiments/capability-model/README.md#item-3-devices-in-the-capability-model)),
+and revised after the owner's review of 2026-12-06
+([review](experiments/capability-model/README.md#review-of-item-3-2026-12-06)).
+Item 4 follows only on the owner's word. It builds on `experiments/capability-model/devices.rs`;
+`capabilities.rs` and `containment.rs` stay as recorded.*
 
 ### What is settled
 
@@ -195,7 +225,10 @@ after the owner has reviewed item 2. Item 3 builds on
 2. *Done on 2026-12-05, revised after the owner's review that day.* Model
    capabilities: derive, revoke and retype from untyped memory. Distinguish allocation past the watermark from
    whole-region reset, as seL4 17.0.0 does.
-3. Fold the [fixed runtime](experiments/capability-model/containment.rs)
+3. *Done on 2026-12-05, in
+   [`devices.rs`](experiments/capability-model/README.md#item-3-devices-in-the-capability-model),
+   revised after the owner's review of 2026-12-06.* Fold the
+   [fixed runtime](experiments/capability-model/containment.rs)
    into [that model](experiments/capability-model/capabilities.rs):
    device mappings and outstanding commands as children, frame release
    only after mapping removal, key and I/O address reuse, ring epochs. In
@@ -252,7 +285,12 @@ checks or tests, and whether the model justifies weighing selective proof.
 4. [What R05, R06 and R09 change](research/isolation/application.md#what-r05-r06-and-r09-change)
    and the
    [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
-5. The [item 2 results](experiments/capability-model/README.md#item-2-the-capability-model)
+5. The [item 3 results](experiments/capability-model/README.md#item-3-devices-in-the-capability-model)
+   with its [review](experiments/capability-model/README.md#review-of-item-3-2026-12-06),
+   and `experiments/capability-model/devices.rs` (1,591 lines: the model
+   892, item 2's tests 291, the device tests 297). Item 4 builds on that
+   file. Then the
+   [item 2 results](experiments/capability-model/README.md#item-2-the-capability-model)
    with its [review](experiments/capability-model/README.md#review-of-item-2-2026-12-05),
    and `experiments/capability-model/capabilities.rs` (822 lines, 291 of
    them tests). Then the
@@ -271,9 +309,11 @@ checks or tests, and whether the model justifies weighing selective proof.
 The owner runs this repository's sessions on a shared host with little free
 memory, coordinated by the Project orchestration session.
 
-- **Builds.** Before each `rustc` build, send that session "want compiler"
-  and wait for "compiler yours". Check free memory first, build one at a
-  time with `rustc` rather than cargo, and report when done.
+- **Builds.** Single-file `rustc` builds only, never cargo, one at a time.
+  Each build must refuse to start below 5,000 MB of free memory. Since
+  2026-12-05 they need no "want compiler" handshake. Heavier work needs
+  that session's go. Other worktrees compile on the same host, so free
+  memory often dips below the limit; wait for it to recover.
 - **AMD IOMMU specification.** The owner's copy of rev. 3.05 is at
   `%USERPROFILE%\Downloads\48882-3.05.pdf`, because AMD's site refuses
   automated downloads. The owner permitted reading that one file in place.
