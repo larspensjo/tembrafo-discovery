@@ -3,8 +3,9 @@
 //!
 //! Everything that needs `unsafe` (firmware calls, descriptor tables, page
 //! tables, model-specific registers, the system-call entry, user mode and the
-//! second core) lives in `mod hw`, in probe_hw.rs. The measurement plan, the
-//! statistics and the report are safe code.
+//! second core) lives in `mod hw`, in `probe_hw.rs` and its four
+//! `probe_hw_*.rs` children. The measurement plan, the statistics and the
+//! report are safe code.
 #![no_std]
 #![no_main]
 #![deny(unsafe_code)]
@@ -199,8 +200,8 @@ fn paired(p: &mut hw::Probe, b: &mut hw::Bufs, skip: usize, n: usize, per: u64, 
     );
 }
 
-// Everything that needs `unsafe` lives in probe_hw.rs, the one module
-// allowed to use it.
+// Everything that needs `unsafe` lives in `probe_hw.rs` and its four
+// `probe_hw_*.rs` children, the one module allowed to use it.
 #[path = "probe_hw.rs"]
 #[allow(unsafe_code)]
 mod hw;

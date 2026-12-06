@@ -1,0 +1,57 @@
+== boundary probe (R05, R06), experiments/boundary-probe ==
+cpu: AMD Ryzen 7 5800X3D 8-Core Processor
+cpuid: family 0x19 model 0x21 stepping 2; hypervisor bit true vendor 'Microsoft Hv'
+features: invariant tsc false, rdtscp true, pcid false, invpcid true, pge true, 1 GiB pages true
+tsc: 3393860450 Hz from 3 x 100 ms firmware Stall (spread 75810 Hz); logical processors 2
+
+-- cross-core message: one cache line, round trip (one way is about half) --
+cpu 1 (other core)                 n=100000  per op ns: min 90.16 p50 100.18 p90 110.19 p99 150.27 p99.9 260.47 max 24639.78 mean 105.80 | p50 ticks/op 340.000
+cpu 1 (other core) block           n=2000    per op ns: min 92.51 p50 102.21 p90 102.99 p99 104.56 p99.9 297.72 max 516.24 mean 103.33 | p50 ticks/op 346.906
+
+-- timer: two fenced TSC reads back to back (ring 0) --
+fenced rdtsc pair                  n=100000  per op ns: min 10.01 p50 10.01 p90 20.03 p99 20.03 p99.9 20.03 max 20.03 mean 14.40 | p50 ticks/op 34.000
+
+-- calls in one address space, blocks of 1000 dependent calls (ring 0) --
+inlined body (loop alone)          n=2000    per op ns: min 0.90 p50 0.91 p90 0.91 p99 0.91 p99.9 7.82 max 9.75 mean 0.92 | p50 ticks/op 3.094
+direct call                        n=2000    per op ns: min 1.12 p50 1.12 p90 1.13 p99 1.13 p99.9 1.15 max 16.10 mean 1.13 | p50 ticks/op 3.808
+indirect call (fn pointer)         n=2000    per op ns: min 1.34 p50 1.35 p90 1.35 p99 2.16 p99.9 2.38 max 12.74 mean 1.39 | p50 ticks/op 4.590
+trait-object call                  n=2000    per op ns: min 1.34 p50 1.35 p90 1.35 p99 1.36 p99.9 1.37 max 7.75 mean 1.35 | p50 ticks/op 4.590
+indirect call to cap check         n=2000    per op ns: min 1.90 p50 1.91 p90 1.98 p99 1.98 p99.9 2.02 max 8.66 mean 1.94 | p50 ticks/op 6.494
+
+== address spaces with PCID off ==
+-- ring 0: optional CR3 switch, then read one word in each of k user pages; blocks of 16 --
+touch only   k=0                   n=10000   per op ns: min 0.62 p50 0.62 p90 1.25 p99 1.25 p99.9 1.25 max 16.27 mean 0.93 | p50 ticks/op 2.125
+switch+touch k=0                   n=10000   per op ns: min 41.95 p50 42.57 p90 42.57 p99 42.57 p99.9 46.33 max 499.02 mean 42.60 | p50 ticks/op 144.500
+touch only   k=1                   n=10000   per op ns: min 1.25 p50 1.25 p90 1.25 p99 1.87 p99.9 1.87 max 1.87 mean 1.26 | p50 ticks/op 4.250
+switch+touch k=1                   n=10000   per op ns: min 55.72 p50 56.35 p90 56.35 p99 59.48 p99.9 68.87 max 2213.99 mean 56.68 | p50 ticks/op 191.250
+touch only   k=8                   n=10000   per op ns: min 3.13 p50 3.75 p90 3.75 p99 3.75 p99.9 3.75 max 3.75 mean 3.51 | p50 ticks/op 12.750
+switch+touch k=8                   n=10000   per op ns: min 60.10 p50 60.73 p90 61.36 p99 63.86 p99.9 76.38 max 972.38 mean 61.36 | p50 ticks/op 206.125
+touch only   k=32                  n=10000   per op ns: min 10.01 p50 10.64 p90 10.64 p99 10.64 p99.9 10.64 max 430.77 mean 10.40 | p50 ticks/op 36.125
+switch+touch k=32                  n=10000   per op ns: min 87.65 p50 89.53 p90 91.41 p99 92.66 p99.9 110.19 max 1001.18 mean 90.29 | p50 ticks/op 303.875
+touch only   k=128                 n=10000   per op ns: min 36.94 p50 37.56 p90 38.19 p99 68.24 p99.9 79.51 max 1003.68 mean 38.66 | p50 ticks/op 127.500
+switch+touch k=128                 n=10000   per op ns: min 192.84 p50 229.78 p90 239.80 p99 247.94 p99.9 609.85 max 3019.22 mean 228.89 | p50 ticks/op 779.875
+-- ring 3: one operation per sample --
+empty (timer overhead)             n=100000  per op ns: min 10.01 p50 10.01 p90 20.03 p99 20.03 p99.9 20.03 max 7283.15 mean 15.02 | p50 ticks/op 34.000
+int 0x80 + iretq                   n=100000  per op ns: min 80.14 p50 90.16 p90 90.16 p99 90.16 p99.9 100.18 max 7022.68 mean 90.44 | p50 ticks/op 306.000
+switch, same space (no CR3)        n=100000  per op ns: min 50.09 p50 50.09 p90 60.10 p99 60.10 p99.9 60.10 max 6211.21 mean 52.16 | p50 ticks/op 170.000
+switch, other space (CR3)          n=100000  per op ns: min 180.32 p50 190.34 p90 220.39 p99 370.66 p99.9 400.72 max 18323.08 mean 200.76 | p50 ticks/op 646.000
+syscall without check              n=50000   per op ns: min 30.05 p50 30.05 p90 30.05 p99 40.07 p99.9 40.07 max 7022.68 mean 30.60 | p50 ticks/op 102.000
+syscall with cap check             n=50000   per op ns: min 30.05 p50 30.05 p90 40.07 p99 40.07 p99.9 40.07 max 11130.09 mean 31.78 | p50 ticks/op 102.000
+  paired difference                median pair diff +0.00 ns, mean diff +1.17 ns per op; check slower in 14.4% of pairs
+-- ring 3: blocks of 64 operations per sample --
+empty block (loop overhead)        n=2000    per op ns: min 0.31 p50 0.46 p90 0.46 p99 0.46 p99.9 0.46 max 3.13 mean 0.40 | p50 ticks/op 1.593
+int 0x80 block                     n=2000    per op ns: min 77.01 p50 77.32 p90 77.79 p99 83.90 p99.9 188.46 max 430.30 mean 77.97 | p50 ticks/op 262.437
+switch block, same space           n=2000    per op ns: min 41.32 p50 41.48 p90 41.48 p99 41.48 p99.9 114.73 max 168.27 mean 41.58 | p50 ticks/op 140.781
+switch block, other space          n=2000    per op ns: min 175.00 p50 183.29 p90 183.45 p99 207.24 p99.9 288.17 max 386.94 mean 183.94 | p50 ticks/op 622.093
+syscall block without check        n=2000    per op ns: min 20.34 p50 20.34 p90 20.50 p99 20.50 p99.9 41.79 max 131.48 mean 20.53 | p50 ticks/op 69.062
+syscall block with cap check       n=2000    per op ns: min 20.97 p50 21.13 p90 21.13 p99 21.13 p99.9 21.44 max 117.08 mean 21.10 | p50 ticks/op 71.718
+  paired difference                median pair diff +0.62 ns, mean diff +0.57 ns per op; check slower in 99.8% of pairs
+
+== address spaces with PCID on, switches keep the TLB (CR3 bit 63 set) ==
+skipped: the CPU reports no PCID
+
+== address spaces with PCID on, switches flush the new PCID (CR3 bit 63 clear) ==
+skipped: the CPU reports no PCID
+
+== done ==
+boot volume is read-only; report only on the serial port

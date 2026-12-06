@@ -183,11 +183,14 @@ cover the kernel's or walled apps' secrets.
 
 Later on 2026-12-06 the boundary probe ran. A small Rust UEFI kernel took
 one CPU in a QEMU guest under WHPX, and a Windows program cross-checked it
-on the same machine. A call into another component costs 1.1–1.35 ns. A
+on the same machine. A call into another component costs 1.1–1.6 ns. A
 system call round trip in the minimal kernel costs 20.4 ns, and a
 capability check adds about 0.6 ns to it. A round trip into another
-address space costs 183–190 ns with PCID off, and a cache-line round trip
-to another core 84–93 ns natively. Against a threshold and workload this
+address space costs 182–205 ns with PCID off over eleven VM boots, and a
+cache-line round trip to another core 84–93 ns natively. Rows that miss
+the TLB vary between boots of the same binary (all of them up to 1.8
+times slower in two boots of eleven), and code placement alone moved one
+call row by 0.23 ns. Against a threshold and workload this
 session chose (1 % of a 1 µs request budget), only calls and the check fit
 on every request; system calls, address-space and cross-core round trips
 need batching. WHPX hides PCID, and both the guest and Windows (with
@@ -219,7 +222,7 @@ The owner's
 [decision on two application paths](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
 waits for the boundary probe and R25. The probe has reported. It gives
 the cost of walls without mitigations: 20 ns per system call in a minimal
-kernel and 183 ns per round trip into another address space. R25 supplies
+kernel and 182–205 ns per round trip into another address space. R25 supplies
 the other half: what the mitigations add to each crossing on Zen 3, and
 whether the wall-less path can be confidential at all. Three candidates
 were compared:
@@ -232,7 +235,9 @@ were compared:
    Linux live system for the device observation (I15). This settles the
    PCID and bare-metal TLB rows, and the FLR, ATS and IOMMU-group rows of
    the containment verdict. It needs the owner's time and a reboot of the
-   shared host. PCID can only lower the 183 ns address-space round trip,
+   shared host. It would also show whether the slow boots seen in the VM
+   occur without nested paging. PCID can only lower the 182–205 ns
+   address-space round trip,
    which is already a per-batch boundary, so it would not change the
    probe's verdict. It can run beside R25.
 3. **Crossing rates of the selected applications.** Count how many system

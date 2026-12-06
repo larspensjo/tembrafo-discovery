@@ -1,0 +1,282 @@
+//! CPU takeover, address-space switching and page-table helpers for `Probe`.
+use super::asm;
+use super::{
+    DescPtr, EFER, G, GDT, IDT, KCODE, KDATA, KPD, KPDPT, KSTACK, LSTAR, MAX_SAMPLES, P, PML4,
+    probe_enter_user, probe_exc_table, probe_int80, probe_kstack_top, probe_syscall_entry,
+    probe_cur, probe_thread_cr3, probe_thread_regs, probe_thread_rip, probe_thread_rsp, probe_user_b,
+    probe_user_end, probe_user_start, Pcid, Probe, Space, UserMode, read_cr, rdmsr, REPORT, RW, SFMASK,
+    STAR, TSS, TSS_SEL, Tss, tsc, UCODE, UDATA, USER_BASE, USER_DATA, USER_STACK_A,
+    USER_STACK_B, USTACK, UPD, UPDPT, UPT, US, PS, CR4_PCIDE, CR4_PGE, CR4_SMAP, CR4_SMEP,
+    write_cr3, write_cr4, wrmsr,
+};
+
+impl Probe {
+    /// Takes the CPU from the firmware: own GDT, TSS, IDT, page tables
+    /// and system-call registers. Interrupts stay off until `release`.
+    pub(super) fn take(&mut self) -> Result<(), &'static str> {
+        // Everything the probe touches must lie in the identity map.
+        let limit = if self.info.pdpe1gb { 512u64 << 30 } else { 4u64 << 30 };
+        let rsp: u64;
+        unsafe { asm!("mov {}, rsp", out(reg) rsp, options(nomem, nostack)) };
+        let image = (&raw const REPORT) as u64;
+        if rsp >= limit || image >= limit {
+            return Err("stack or image outside the identity map");
+        }
+        let code = {
+            let start = &raw const probe_user_start as u64;
+            let end = &raw const probe_user_end as u64;
+            (start, end - start, &raw const probe_user_b as u64 - start)
+        };
+        if code.1 > 4096 {
+            return Err("user code larger than one page");
+        }
+        unsafe {
+            let s = &mut self.saved;
+            s.rflags = interrupts_off();
+            asm!("sgdt [{}]", in(reg) &raw mut s.gdtr, options(nostack));
+            asm!("sidt [{}]", in(reg) &raw mut s.idtr, options(nostack));
+            asm!("mov {0:x}, cs", out(reg) s.cs, options(nomem, nostack));
+            asm!("mov {0:x}, ss", out(reg) s.ss, options(nomem, nostack));
+            asm!("mov {0:x}, ds", out(reg) s.ds, options(nomem, nostack));
+            asm!("mov {0:x}, es", out(reg) s.es, options(nomem, nostack));
+            asm!("mov {0:x}, fs", out(reg) s.fs, options(nomem, nostack));
+            asm!("mov {0:x}, gs", out(reg) s.gs, options(nomem, nostack));
+            s.cr3 = read_cr(3);
+            s.cr4 = read_cr(4);
+            s.efer = rdmsr(EFER);
+            s.star = rdmsr(STAR);
+            s.lstar = rdmsr(LSTAR);
+            s.sfmask = rdmsr(SFMASK);
+
+            // Kernel stack for system calls and interrupts.
+            let ktop = (&raw mut KSTACK) as u64 + 4 * 4096;
+            probe_kstack_top = ktop;
+
+            // TSS and GDT.
+            let tss = &raw mut TSS;
+            (*tss).rsp0 = ktop;
+            let tb = tss as u64;
+            let tl = (core::mem::size_of::<Tss>() - 1) as u64;
+            let gdt = &mut *(&raw mut GDT);
+            gdt[0] = 0;
+            gdt[1] = 0x00AF_9A00_0000_FFFF; // 0x08 kernel code, 64-bit
+            gdt[2] = 0x00CF_9200_0000_FFFF; // 0x10 kernel data
+            gdt[3] = 0x00CF_FA00_0000_FFFF; // 0x18 user code, 32-bit (unused; SYSRET layout)
+            gdt[4] = 0x00CF_F200_0000_FFFF; // 0x20 user data
+            gdt[5] = 0x00AF_FA00_0000_FFFF; // 0x28 user code, 64-bit
+            gdt[6] = (tl & 0xFFFF)
+                | ((tb & 0xFF_FFFF) << 16)
+                | (0x89 << 40)
+                | (((tl >> 16) & 0xF) << 48)
+                | (((tb >> 24) & 0xFF) << 56);
+            gdt[7] = tb >> 32;
+            let gdtr = DescPtr { limit: (8 * 8 - 1) as u16, base: gdt.as_ptr() as u64 };
+            asm!("lgdt [{}]", in(reg) &gdtr, options(nostack));
+            load_segments(KCODE, KDATA, KDATA);
+            asm!("ltr {0:x}", in(reg) TSS_SEL, options(nostack));
+
+            // IDT: exceptions and one software interrupt reachable from ring 3.
+            let idt = &mut *(&raw mut IDT);
+            let table = &*(&raw const probe_exc_table);
+            for (v, &h) in table.iter().enumerate() {
+                set_gate(idt, v, h, 0x8E);
+            }
+            set_gate(idt, 0x80, probe_int80 as *const () as u64, 0xEE);
+            let idtr = DescPtr { limit: (256 * 16 - 1) as u16, base: idt.as_ptr() as u64 };
+            asm!("lidt [{}]", in(reg) &idtr, options(nostack));
+
+            // Page tables: identity map for the kernel, two user spaces.
+            build_page_tables(self.info.pge, self.info.pdpe1gb);
+            let ucode = &mut *(&raw mut UCODE);
+            let src = core::slice::from_raw_parts(code.0 as *const u8, code.1 as usize);
+            let dst = core::slice::from_raw_parts_mut(ucode.0.as_mut_ptr() as *mut u8, 4096);
+            dst[..src.len()].copy_from_slice(src);
+            probe_thread_rip = [USER_BASE, USER_BASE + code.2];
+
+            let mut cr4 = s.cr4 & !(CR4_SMAP | CR4_SMEP | CR4_PCIDE);
+            if self.info.pge {
+                cr4 |= CR4_PGE;
+            }
+            write_cr4(cr4);
+            write_cr3(pml4(0));
+
+            // SYSCALL/SYSRET: kernel CS 0x08 (SS 0x10); user SS 0x23, CS 0x2B.
+            wrmsr(EFER, s.efer | 1);
+            wrmsr(STAR, (0x1Bu64 << 48) | ((KCODE as u64) << 32));
+            wrmsr(LSTAR, probe_syscall_entry as *const () as u64);
+            wrmsr(SFMASK, 0x4700); // TF, IF, DF, NT
+        }
+        self.pcid = Pcid::Off;
+        self.owned = true;
+        Ok(())
+    }
+
+    /// Gives the CPU back to the firmware.
+    pub(super) fn release(&mut self) {
+        if !self.owned {
+            return;
+        }
+        unsafe {
+            let s = &self.saved;
+            write_cr3(pml4(0));
+            write_cr4(s.cr4);
+            write_cr3(s.cr3);
+            wrmsr(STAR, s.star);
+            wrmsr(LSTAR, s.lstar);
+            wrmsr(SFMASK, s.sfmask);
+            wrmsr(EFER, s.efer);
+            asm!("lgdt [{}]", in(reg) &raw const s.gdtr, options(nostack));
+            load_segments(s.cs, s.ss, s.ds);
+            asm!("mov es, {0:x}", "mov fs, {1:x}", "mov gs, {2:x}",
+                 in(reg) s.es, in(reg) s.fs, in(reg) s.gs, options(nostack));
+            asm!("lidt [{}]", in(reg) &raw const s.idtr, options(nostack));
+            interrupts_restore(s.rflags);
+        }
+        self.owned = false;
+    }
+
+    fn cr3_value(&self, space: usize) -> u64 {
+        match self.pcid {
+            Pcid::Off => pml4(space),
+            Pcid::NoFlush => pml4(space) | (space as u64 + 1) | (1 << 63),
+            Pcid::Flush => pml4(space) | (space as u64 + 1),
+        }
+    }
+
+    pub fn set_pcid(&mut self, mode: Pcid) -> bool {
+        if mode != Pcid::Off && !self.info.pcid {
+            return false;
+        }
+        unsafe {
+            write_cr3(pml4(0));
+            let cr4 = read_cr(4);
+            write_cr4(if mode == Pcid::Off { cr4 & !CR4_PCIDE } else { cr4 | CR4_PCIDE });
+        }
+        self.pcid = mode;
+        true
+    }
+
+    /// Ring 0. Per sample, `per` times: optionally load the other
+    /// space's CR3, then read one word in each of `touch` user pages.
+    pub fn cr3_switch(&mut self, out: &mut [u32], touch: usize, switch: bool, per: usize) {
+        let vals = [self.cr3_value(0), self.cr3_value(1)];
+        let mut cur = 0usize;
+        unsafe { write_cr3(vals[0]) };
+        let mut sink = 0u64;
+        for o in out.iter_mut() {
+            let t0 = tsc();
+            for _ in 0..per {
+                if switch {
+                    cur ^= 1;
+                    unsafe { write_cr3(vals[cur]) };
+                }
+                for j in 0..touch {
+                    let a = USER_DATA + (j as u64) * 4096 + ((j as u64) % 64) * 64;
+                    sink = sink.wrapping_add(unsafe { (a as *const u64).read_volatile() });
+                }
+            }
+            *o = (tsc() - t0) as u32;
+        }
+        core::hint::black_box(sink);
+        unsafe { write_cr3(pml4(0)) };
+    }
+
+    /// Runs the user program in `mode` for `out.len()` samples.
+    pub fn user_run(&mut self, mode: UserMode, space: Space, out: &mut [u32]) {
+        let n = out.len().min(MAX_SAMPLES);
+        unsafe {
+            probe_cur = 0;
+            probe_thread_rsp = [USER_STACK_A, USER_STACK_B];
+            probe_thread_regs = [0; 12];
+            probe_thread_cr3 = match space {
+                Space::One => [0, 0],
+                Space::Two => [self.cr3_value(0), self.cr3_value(1)],
+            };
+            write_cr3(if space == Space::Two { self.cr3_value(0) } else { pml4(0) });
+            probe_enter_user(mode as u64, n as u64, USER_DATA, USER_BASE, USER_STACK_A);
+            write_cr3(pml4(0));
+            let data = &*((&raw const UDATA) as *const [u32; 256 * 1024]);
+            out[..n].copy_from_slice(&data[..n]);
+        }
+    }
+}
+
+fn pml4(space: usize) -> u64 {
+    unsafe { (&raw const PML4[space]) as u64 }
+}
+
+unsafe fn set_gate(idt: &mut [u64; 512], v: usize, h: u64, attr: u64) {
+    idt[2 * v] = (h & 0xFFFF) | ((KCODE as u64) << 16) | (attr << 40) | (((h >> 16) & 0xFFFF) << 48);
+    idt[2 * v + 1] = h >> 32;
+}
+
+unsafe fn load_segments(cs: u16, ss: u16, ds: u16) {
+    unsafe {
+        asm!(
+            "push {cs}",
+            "lea {tmp}, [rip + 2f]",
+            "push {tmp}",
+            ".byte 0x48, 0xCB", // retfq
+            "2:",
+            "mov ss, {ss:x}",
+            "mov ds, {ds:x}",
+            "mov es, {ds:x}",
+            cs = in(reg) cs as u64,
+            ss = in(reg) ss,
+            ds = in(reg) ds,
+            tmp = out(reg) _,
+        );
+    }
+}
+
+unsafe fn build_page_tables(pge: bool, gb: bool) {
+    unsafe {
+        let g = if pge { G } else { 0 };
+        let kpdpt = &mut *(&raw mut KPDPT);
+        let kpd = &mut *(&raw mut KPD);
+        for i in 0..4 {
+            for j in 0..512 {
+                kpd[i].0[j] = (((i * 512 + j) as u64) << 21) | P | RW | PS | g;
+            }
+            kpdpt.0[i] = (&raw const kpd[i]) as u64 | P | RW;
+        }
+        for i in 4..512 {
+            kpdpt.0[i] = if gb { ((i as u64) << 30) | P | RW | PS | g } else { 0 };
+        }
+        let pml4s = &mut *(&raw mut PML4);
+        let updpt = &mut *(&raw mut UPDPT);
+        let upd = &mut *(&raw mut UPD);
+        let upt = &mut *(&raw mut UPT);
+        let ustack = &*(&raw const USTACK);
+        let udata = &*(&raw const UDATA);
+        for s in 0..2 {
+            pml4s[s].0[0] = (&raw const KPDPT) as u64 | P | RW;
+            pml4s[s].0[1] = (&raw const updpt[s]) as u64 | P | RW | US;
+            updpt[s].0[0] = (&raw const upd[s]) as u64 | P | RW | US;
+            upd[s].0[0] = (&raw const upt[s]) as u64 | P | RW | US;
+            upt[s].0[0] = (&raw const UCODE) as u64 | P | US; // read-only
+            // Space A maps both stacks (so thread B can run in it);
+            // space B maps only B's.
+            for k in 0..8 {
+                if s == 0 || k >= 4 {
+                    upt[s].0[1 + k] = (&raw const ustack[k]) as u64 | P | RW | US;
+                }
+            }
+            for k in 0..256 {
+                upt[s].0[16 + k] = (&raw const udata[k]) as u64 | P | RW | US;
+            }
+        }
+    }
+}
+
+pub(super) fn interrupts_off() -> u64 {
+    let f: u64;
+    unsafe { asm!("pushfq", "pop {}", "cli", out(reg) f) };
+    f
+}
+
+pub(super) fn interrupts_restore(f: u64) {
+    if f & 0x200 != 0 {
+        unsafe { asm!("sti", options(nomem, nostack)) };
+    }
+}

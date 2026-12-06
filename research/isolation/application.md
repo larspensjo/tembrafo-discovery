@@ -555,11 +555,13 @@ crossing that costs c takes 1 % of a core at 0.01 / c per second
 ([table](../../experiments/boundary-probe/README.md#the-verdicts-threshold-and-workload)).
 
 - **Calls and the capability check fit on every request.** A call into
-  another component in one address space costs 1.1–1.35 ns including a
-  small body, 0.2–0.45 ns over the inlined body. The capability check
-  adds about 0.6 ns to a system call (paired, slower in 99.5 % or more of
-  block pairs in every run). Both are under 0.2 % of the budget. The VM
-  and Windows agree on these to within code-layout effects.
+  another component in one address space costs 1.1–1.6 ns including a
+  small body, 0.2–0.7 ns over the inlined body; code placement alone
+  moved the trait-object call from 1.35 to 1.58 ns. The capability check
+  adds about 0.6 ns to a system call (paired median +0.62 ns in all eleven
+  VM boots; slower in 99.5 % or more of block pairs in ten of them, 85.8 %
+  in one noisy boot). Both are under 0.2 % of the budget. The VM and
+  Windows agree on these to within code-layout effects.
 - **A system call needs batching at this rate.** The probe's minimal
   `syscall`/`sysret` round trip costs 20.3–20.5 ns, 2 % of the budget:
   cheap per request below about 490,000 requests per second per core,
@@ -567,9 +569,13 @@ crossing that costs c takes 1 % of a core at 0.01 / c per second
   `int 0x80` costs 77 ns. Windows' null system call costs 292 ns.
 - **A round trip into another address space is a per-batch boundary.**
   Two switches through the kernel cost 41.5 ns within one space and
-  183–190 ns between two spaces with PCID off: about 42 ns per CR3 load,
-  plus refilling the touched translations. That is 18 % of the budget,
-  so about nineteen requests per round trip at a million per second.
+  182–205 ns between two spaces with PCID off, over eleven VM boots:
+  about 42 ns per CR3 load, plus refilling the touched translations.
+  That is 18–20 % of the budget, so about nineteen to twenty-one requests
+  per round trip at a million per second. Rows that miss the TLB vary
+  between boots: in two of eleven boots all of them were slower at once,
+  by up to 1.8 times
+  ([across eleven boots](../../experiments/boundary-probe/README.md#across-eleven-boots)).
   Windows spends 210 ns more per event round trip between two processes
   than within one.
 - **A cross-core round trip is a per-batch boundary too.** Natively,
@@ -595,15 +601,15 @@ cross-core result is the native one; in the VM the host places the vCPUs.
 are cheap enough to cross on every request at a million requests per
 second per core. A system call into a minimal kernel is cheap per request
 up to about half that rate. A round trip into another address space or
-to another core is a per-batch boundary at any rate above about 55,000
-(address space) or 110,000 (core) per second per core. The capability
+to another core is a per-batch boundary at any rate above about
+49,000–55,000 (address space) or 110,000 (core) per second per core. The capability
 check is not where the cost of walls lies. A minimal system call costs
 about 33 times the check, and a round trip to another address space about
 300 times; the check adds about 3 % to the cheaper of the two.
 *Inference:* for the
 [two application paths](#option-d-two-application-paths), the probe
 gives the wall side of the comparison. A walled app pays about 20 ns per
-system call in a minimal kernel and 180 ns or less per round trip to a
+system call in a minimal kernel and about 180–200 ns per round trip to a
 service in another address space, before mitigations. The wall-less path
 would replace these with 1–2 ns calls. Whether that saving matters
 depends on how often the selected applications cross, which nobody has

@@ -18,12 +18,13 @@ The verdict is in the
 
 ## What runs
 
-- `probe.rs` and `probe_hw.rs` form a small UEFI application. The firmware
-  loads it, and it then takes one CPU over: its own GDT, TSS, interrupt
-  table, page tables and `SYSCALL` registers, with interrupts off. It runs
-  user code in ring 3 in two address spaces, A and B, measures, gives the
-  CPU back to the firmware and prints the report. All `unsafe` code is in
-  `probe_hw.rs`; `probe.rs` denies `unsafe` and holds the measurement plan.
+- `probe.rs`, `probe_hw.rs` and its four `probe_hw_*.rs` children form a small
+  UEFI application. The firmware loads it, and it then takes one CPU over:
+  its own GDT, TSS, interrupt table, page tables and `SYSCALL` registers, with
+  interrupts off. It runs user code in ring 3 in two address spaces, A and B,
+  measures, gives the CPU back to the firmware and prints the report. All
+  `unsafe` code is in module `hw` (`probe_hw.rs` and its children); `probe.rs`
+  denies `unsafe` and holds the measurement plan.
 - `native.rs` is the cross-check, an ordinary Windows program on the same
   machine.
 - `common.rs` is shared by both: the capability check, the component
@@ -103,26 +104,28 @@ about 18:17, after `probe.rs` was split into two files without changing
 code, matched the block medians of the call, system-call, check and
 same-space rows to 0.1 ns. It measured 189.6 ns for the other-space round
 trip, 101.6 ns for the cross-core round trip, and 3–10 % more for the
-switch-and-read rows; those rows vary between runs by that much. The
-reports of all seven runs are in [`results/`](results/), with the
-firmware's boot lines and terminal escapes removed.
+switch-and-read rows; those rows vary between runs by that much. Seven
+more VM boots followed after a second split, described
+[below](#across-eleven-boots). The reports of all fourteen runs are in
+[`results/`](results/), with the firmware's boot lines and terminal
+escapes removed.
 
 | Boundary | VM (probe) | Windows (native) | What the VM number is worth |
 | --- | --- | --- | --- |
 | Inlined body, the loop alone | 0.91 ns | 0.90–0.91 ns | Valid for the Ryzen |
 | Direct call | 1.12 ns | 1.13 ns | Valid; layout-sensitive (below) |
 | Call through a function pointer | 1.35 ns | 1.12 ns | Valid; layout-sensitive |
-| Trait-object call | 1.35 ns | 1.35 ns | Valid; layout-sensitive |
+| Trait-object call | 1.35 ns (1.58 ns in every boot of the five-file build, [below](#across-eleven-boots)) | 1.35 ns | Valid; layout-sensitive |
 | Indirect call to the capability check | 1.91–1.97 ns | 2.03 ns | Valid |
 | System call round trip, minimal kernel | 20.34–20.50 ns; single p99 40–130 ns | — | Valid for this path on a guest; bare metal unconfirmed |
 | Same call with the capability check | 21.13 ns; paired difference +0.62 ns median, +0.39 to +0.62 ns mean, check slower in 99.7–99.8 % of pairs | the dispatcher body alone: +0.15 ns median, +0.17 to +0.23 ns mean | Valid |
 | `int 0x80` + `iretq` round trip | 77.2–77.3 ns | — | Valid for this path on a guest |
 | Thread switch round trip, same space | 41.48 ns; single p99 60 ns | — | Valid for this path on a guest |
-| Thread switch round trip, other space (2 CR3 loads, PCID off) | 183.29 ns; single p99 230–300 ns | — | Upper bound: TLB misses walk nested page tables |
+| Thread switch round trip, other space (2 CR3 loads, PCID off) | 183.29 ns (182.2–204.7 ns over eleven boots); single p99 230–300 ns | — | Upper bound: TLB misses walk nested page tables; varies between boots |
 | CR3 load alone, ring 0, PCID off | 42.0 ns (42.6 with the loop, minus 0.6 without the switch) | — | Near-valid; not confirmed on bare metal |
-| Refilling translations after the switch | first page +13 ns; then about 2 ns per page at k = 8, 1.4 at 32, 0.9–1.2 at 128 | — | Upper bound, nested paging |
+| Refilling translations after the switch | first page +13 ns; then about 2 ns per page at k = 8, 1.4 at 32, 0.9–1.2 at 128 | — | Upper bound, nested paging; 1.4–1.8 times higher in a slow boot |
 | PCID on, keeping or flushing the TLB | not measured: WHPX hides PCID | — | — |
-| Cross-core round trip, other core | 91.6–96.7 ns | 83.9–93.0 ns (three cores) | VM: functional check; native: valid |
+| Cross-core round trip, other core | 91.6–96.7 ns (90.9–102.2 ns over eleven boots) | 83.9–93.0 ns (three cores) | VM: functional check; native: valid |
 | Cross-core round trip, SMT sibling | — | 38.4–39.0 ns | Native: valid |
 | Windows null system call (`NtTestAlert`) | — | 291.6–291.8 ns; single p99 321–331 ns | Production reference |
 | Windows event round trip, one logical processor, one process | — | 1,733 ns; p99 1,793–2,865 ns | Production reference |
@@ -136,26 +139,84 @@ tens of microseconds, probably when the host interrupted a thread
 
 Derived from the table:
 
-- **A call costs 0.2–0.45 ns over the inlined body.** The ordering of
+- **A call costs 0.2–0.7 ns over the inlined body.** The ordering of
   direct, indirect and trait-object calls swapped between the VM and
   Windows builds, and an earlier probe build measured 2.2 ns for direct
   and indirect calls. At this scale code layout matters more than the
-  kind of call.
+  kind of call: splitting `probe_hw.rs` moved the trait-object call from
+  1.35 to 1.58 ns with the timed instructions unchanged
+  ([below](#across-eleven-boots)).
 - **The capability check adds about 0.6 ns to a system call.** In a chain
   of dependent indirect calls it adds 0.6 ns (VM) to 0.9 ns (Windows); in
   the dispatcher alone, about 0.2 ns. The pairs agree in sign in 99.7 %
-  or more of block pairs in every run.
+  or more of block pairs in every run above. Over eleven boots the median
+  difference stayed +0.62 ns; the check was slower in 99.5–99.9 % of
+  block pairs in ten boots and in 85.8 % in one noisy boot.
 - **Loading CR3 costs about 140 ns per round trip in the probe's
   switch path.** That is 183.3 − 41.5 ns: two CR3 loads at about 42 ns
   each, and the refills of the few user pages the loop touches (code,
   stack, sample page), at least 13 ns for the first page after each
-  switch.
+  switch. Over eleven boots the same subtraction gives 141–163 ns.
 - **Windows spends 210 ns more per round trip when the two threads are in
   different processes** (1,944 against 1,733 ns). That includes whatever
   Windows does on a process switch besides loading CR3.
 - **Windows' null system call costs 14 times the probe's** (292 against
   20.4 ns). The probe's path has no speculative-execution mitigations and
   does almost nothing; the gap is not analysed further here.
+
+### Across eleven boots
+
+After the runs above, `probe_hw.rs` was split into five files without
+changing code (the root and four `probe_hw_*.rs` children). The timed
+machine code of the old and the new build is identical instruction for
+instruction: the system-call dispatcher, the timed call chains, the CR3
+and cross-core loops, the user-mode run and the assembly. Inlining
+differs only in untimed code (sorting, report formatting, page-table
+setup), and with it the addresses of code and data. Between 19:01:04 and
+19:02:35 the VM booted the new build once, then the old and the new build
+alternately, three times each, back to back with the same settings. Free
+memory on the host was 5,100–5,800 MB and its processor load about 9 %.
+Every non-timing value (features, counts, the PCID refusal) and every
+row label matched the earlier boots.
+
+Two effects showed. Medians per operation, over the four boots above and
+the seven new ones:
+
+| Row (VM) | Nine normal boots | Two slow boots |
+| --- | --- | --- |
+| Trait-object call | 1.35 ns old build, 1.58 ns new build | 1.58 ns |
+| Thread switch round trip, other space, block of 64 | 182.2–204.7 ns | 196.3–197.5 ns |
+| The same, single operations | 190.3 ns | 200.4 ns |
+| CR3 switch, then read 1 / 8 / 32 / 128 pages (ring 0) | 55.7–59.5 / 60.7–70.8 / 89.5–110.2 / 187.8–229.8 ns | 62.6 / 74.5 / 136.5–138.4 / 293.0–293.7 ns |
+| Read 128 pages, no switch (ring 0) | 37.6–38.2 ns | 69.5 ns |
+| Cross-core round trip, single operations | 100.2 ns | 110.2 ns |
+| Every other block row | within 0.2 ns of the runs above, except cross-core (90.9–102.2 ns) and `int 0x80` (65.7–81.6 ns) | the same |
+
+- **Code layout moves the trait-object call** (*finding*). It took
+  1.58 ns in every boot of the new build and 1.35 ns in every boot of the
+  old one. Its instructions are the same in both, so the placement of
+  code alone moves this row by 0.23 ns; which alignment or predictor
+  effect does it was not examined.
+- **Some boots run in a slow state** (*finding*). In two boots, both of
+  the new build (the first at 19:01 and the fourth of the six), every row
+  that misses the TLB was slower at once, and no other row was: reading
+  128 pages without any switch took 69.5 ns instead of 37.6–38.2. The
+  other two boots of the new build were normal, so the layout does not
+  fix the state. Whether it makes the state more likely cannot be told:
+  if the state does not depend on the build, two slow boots in eleven
+  both land on the four new-build boots about one time in nine. Why a boot
+  lands in the slow state was not observed. *Guess:* it depends on how
+  the host backs the guest's memory in that boot, such as 4 KiB instead
+  of 2 MiB pages under the nested page tables, or where the buffers lie
+  physically. Neither is visible from inside the guest, and no host
+  setting was changed to test it.
+- The widest normal values, 204.7 ns for the other-space block and the
+  check slower in only 85.8 % of pairs, come from one boot of the old
+  build whose single-operation rows were noisy too (*inference:* other
+  activity on the host during that boot).
+
+The address-space rows above are therefore given as a range over all
+eleven boots, not only over the three runs at 18:13.
 
 ## The verdict's threshold and workload
 
@@ -182,17 +243,17 @@ choice. The measurements do not depend on it.
 | Crossing | Cost | Share of 1 µs | Break-even rate per core |
 | --- | --- | --- | --- |
 | Capability check in a system call | 0.62 ns | 0.06 % | 16 million/s |
-| Same-space call | 1.1–1.35 ns (2.2 in one build) | 0.1–0.2 % | 4.5–9 million/s |
+| Same-space call | 1.1–1.6 ns (2.2 in one build) | 0.1–0.2 % | 4.5–9 million/s |
 | System call, minimal kernel | 20.4 ns | 2.0 % | 490,000/s |
 | Thread switch round trip, same space | 41.5 ns | 4.2 % | 240,000/s |
 | Cross-core round trip, other core | 84–97 ns | 8–10 % | 100,000–120,000/s |
-| Address-space round trip, PCID off (VM, upper bound) | 183 ns | 18 % | 55,000/s |
+| Address-space round trip, PCID off (VM, upper bound) | 182–205 ns over eleven boots | 18–20 % | 49,000–55,000/s |
 | Windows null system call | 292 ns | 29 % | 34,000/s |
 
 At one million requests per second on one core, only calls and the
 capability check fit on every request. A system call in a minimal kernel
 needs about three requests per crossing, a round trip to a server in
-another address space about nineteen, and a cross-core round trip about
+another address space about nineteen to twenty-one, and a cross-core round trip about
 nine (or an asynchronous design that does not wait for the reply).
 
 ## Limits
@@ -219,6 +280,13 @@ nine (or an asynchronous design that does not wait for the reply).
   constant 3.39 GHz while the cores boost, so nanoseconds are the
   comparable unit, not core cycles. Other lanes on the shared host were
   running during the runs (load 6–12 %); they show in the maxima.
+- **Boot-to-boot state and code layout.** Rows that miss the TLB vary
+  between boots of the same binary by up to 1.8 times, all at once
+  (a slow boot), and code placement alone moved one call row by 0.23 ns
+  ([across eleven boots](#across-eleven-boots)). One boot or one build
+  of a row is therefore not its value: compare builds only in
+  alternating boots, and report the address-space rows as a range over
+  boots.
 - **The paths are minimal.** The probe's system call has no argument
   copying, no scheduler and no capability space walk beyond one table.
   Its thread switch saves six registers, not a full context. Its
