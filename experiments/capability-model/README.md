@@ -432,7 +432,7 @@ that test and no other.
 `devices.rs` is a copy of `capabilities.rs` with the runtime of
 `containment.rs` folded in. Both sources stay as recorded, so that items 1
 and 2 remain reproducible. The copy keeps rules 1 to 11 and their eleven
-tests unchanged, but not their mutants. The file uses no `unsafe`.
+tests unchanged, but not their mutants. The files use no `unsafe`.
 
 ### What the fold changes
 
@@ -734,8 +734,13 @@ the staged version of `devices.rs` has those tests.
   authority-confinement check in item 4 should count that path.
 - The 32-bit epoch counter would panic on overflow in a debug build after
   about 2^32 drains or resets.
-- `devices.rs` is long for one file, because every build compiles a
-  single file with `rustc` alone.
+- Every build still compiles `devices.rs` alone with `rustc`. Since
+  2026-12-06 it includes the model from `devices_caps.rs` and the tests
+  from `devices_rules.rs` and `devices_device_rules.rs`, a move-only
+  split that changed no code. On 2026-12-06, on the same workstation and
+  compiler, the tests, the ordinary run, `forged_completion` and the
+  sixteen mutants gave the same results in 18 builds before the split and
+  18 after, with free memory between 6,696 and 7,012 MB.
 
 [untyped]: https://github.com/seL4/seL4/blob/17.0.0/src/object/untyped.c
 [cnode]: https://github.com/seL4/seL4/blob/17.0.0/src/object/cnode.c

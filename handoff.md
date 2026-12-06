@@ -287,9 +287,11 @@ checks or tests, and whether the model justifies weighing selective proof.
    [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
 5. The [item 3 results](experiments/capability-model/README.md#item-3-devices-in-the-capability-model)
    with its [review](experiments/capability-model/README.md#review-of-item-3-2026-12-06),
-   and `experiments/capability-model/devices.rs` (1,591 lines: the model
-   892, item 2's tests 291, the device tests 297). Item 4 builds on that
-   file. Then the
+   and `experiments/capability-model/devices.rs` with the files it
+   includes: `devices_caps.rs` (the model), `devices_rules.rs` (item 2's
+   tests) and `devices_device_rules.rs` (the device tests), 1,591 lines
+   before the move-only split of 2026-12-06. Item 4 builds on those
+   files. Then the
    [item 2 results](experiments/capability-model/README.md#item-2-the-capability-model)
    with its [review](experiments/capability-model/README.md#review-of-item-2-2026-12-05),
    and `experiments/capability-model/capabilities.rs` (822 lines, 291 of
