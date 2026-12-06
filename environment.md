@@ -39,6 +39,31 @@ Hypervisor Platform feature is enabled. QEMU was absent from PATH during the
 inventory. Verify the installed features and boot a guest before relying on
 accelerated timings. [QEMU Windows host requirements](https://www.qemu.org/docs/master/system/whpx.html)
 
+Observed 2026-12-06 for the [boundary probe](experiments/boundary-probe/README.md):
+
+- The Windows Hypervisor Platform and Virtual Machine Platform features are
+  enabled. Virtualization-based security runs with memory integrity (HVCI)
+  and kernel-mode hardware-enforced stack protection, so Windows itself
+  runs as the root partition of Hyper-V, and its TLB misses also walk
+  nested page tables.
+- The owner installed QEMU 11.1.0 (v11.1.0-12130-ge470268ff4) in
+  `C:\Program Files\qemu`, not on PATH, with the `tcg` and `whpx`
+  accelerators and UEFI firmware `share\edk2-x86_64-code.fd`. A UEFI guest
+  boots with `-accel whpx -machine q35 -cpu host`. Its CPUID reports the
+  hypervisor vendor `Microsoft Hv`, no PCID and no invariant-TSC bit;
+  `-cpu host,+pcid` is refused because WHPX does not offer PCID. The
+  AHCI disk refuses a read-only FAT drive; `virtio-blk-pci` accepts it.
+- The TSC runs at 3.3937 GHz against `QueryPerformanceCounter`. Successive
+  TSC reads differ in steps of 34 ticks (10 ns), in a guest and in Windows
+  alike.
+- Windows numbers logical processors so that 2k and 2k+1 share a core.
+
+```powershell
+Get-CimInstance -ClassName Win32_OptionalFeature | Where-Object Name -match 'Hypervisor|VirtualMachine'
+Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard |
+  Select-Object VirtualizationBasedSecurityStatus, SecurityServicesRunning
+```
+
 ## PCI topology and DMA isolation
 
 Observed 2026-12-04 from Windows device properties. Each device's first

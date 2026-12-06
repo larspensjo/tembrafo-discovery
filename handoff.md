@@ -181,121 +181,117 @@ cover the kernel's or walled apps' secrets.
 [Working assumption](decision-log.md#2026-12-06---maximum-performance-for-selected-apps-is-a-research-priority) ·
 [Accepted weakness](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)
 
+Later on 2026-12-06 the boundary probe ran. A small Rust UEFI kernel took
+one CPU in a QEMU guest under WHPX, and a Windows program cross-checked it
+on the same machine. A call into another component costs 1.1–1.35 ns. A
+system call round trip in the minimal kernel costs 20.4 ns, and a
+capability check adds about 0.6 ns to it. A round trip into another
+address space costs 183–190 ns with PCID off, and a cache-line round trip
+to another core 84–93 ns natively. Against a threshold and workload this
+session chose (1 % of a 1 µs request budget), only calls and the check fit
+on every request; system calls, address-space and cross-core round trips
+need batching. WHPX hides PCID, and both the guest and Windows (with
+virtualization-based security on) walk nested page tables, so the PCID and
+bare-metal TLB rows wait for a USB boot of the same image. The probe has no
+speculative-execution mitigations, so a hardened kernel's crossings cost
+more. The probe gives the wall side of the two-paths decision; the saving
+from the wall-less path also depends on how often the selected apps cross,
+which is unmeasured, and on R25.
+[Probe results](experiments/boundary-probe/README.md) ·
+[Verdict](research/isolation/application.md#boundary-probe-r05-r06)
+
 ## Next step
 
-**Boot a probe and measure isolation boundaries (R05, R06).** *Proposed
-on 2026-12-06 by the session that finished the capability-layer step. The
-owner confirms it or picks another candidate. Starting a VM needs the
-Project orchestration session's go.*
+**Security against hostile applications, starting with shared-hardware
+leaks (R25, R26, I19).** *Proposed on 2026-12-06 by the session that ran
+the boundary probe. The owner confirms it or picks another candidate.*
 
-Question: on the workstation's Ryzen 7 5800X3D, what does each of these
-cost? A call into another component in the same address space, a system
-call round trip, an address-space switch with and without PCID, and a
-message between two cores through shared memory. Which of them can be
-crossed on every request, and which only once per batch? And what does
-one capability lookup and rights check add to the same system call?
+Question: on the workstation's Zen 3 CPU, which speculative and
+shared-hardware leaks must a kernel close between hostile applications,
+and what does each mitigation add to a system call and an address-space
+switch? Can apps that share one address space without walls keep secrets
+from each other at a cost the owner accepts? If not, what exactly would
+the documented weakness let one wall-less app read from another?
 
 ### Why this step (evaluation of 2026-12-06)
 
-On 2026-12-06 the owner made maximum performance for selected apps a
-research priority. The kinds of app are games and 3D rendering, local AI
-inference, and builds and compiles. The means include the wall-less path
-and better memory allocation
-([working assumption](decision-log.md#2026-12-06---maximum-performance-for-selected-apps-is-a-research-priority)).
-That makes the probe more urgent, not less: it measures what crossing a
-wall costs, which is what the wall-less path would save, and with R25 it
-decides whether to build that path.
+The owner's
+[decision on two application paths](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
+waits for the boundary probe and R25. The probe has reported. It gives
+the cost of walls without mitigations: 20 ns per system call in a minimal
+kernel and 183 ns per round trip into another address space. R25 supplies
+the other half: what the mitigations add to each crossing on Zen 3, and
+whether the wall-less path can be confidential at all. Three candidates
+were compared:
 
-Three candidates were compared before the owner set that priority:
+1. **R25, as above.** It is the remaining gate of the two-paths decision.
+   It also turns the probe's lower bounds into a hardened kernel's costs,
+   because the probe ran with no mitigations.
+2. **A bare-metal session on the workstation.** The owner boots the
+   probe's `BOOTX64.EFI` from a USB stick with Secure Boot off, then a
+   Linux live system for the device observation (I15). This settles the
+   PCID and bare-metal TLB rows, and the FLR, ATS and IOMMU-group rows of
+   the containment verdict. It needs the owner's time and a reboot of the
+   shared host. PCID can only lower the 183 ns address-space round trip,
+   which is already a per-batch boundary, so it would not change the
+   probe's verdict. It can run beside R25.
+3. **Crossing rates of the selected applications.** Count how many system
+   calls and inter-process messages a game, a local-inference run and a
+   build make per second, to turn the probe's costs into shares of their
+   time. This decides whether the wall-less path's saving matters, but on
+   Windows it needs administrator tracing (`wpr`), and the rates depend on
+   which OS interface the apps would use on Tembrafo.
 
-1. **The boundary probe.** The owner's
-   [decision on two application paths](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
-   waits for it. It replaces three baselines that the isolation research
-   could only quote: RedLeaf's 2014 Haswell, Asterinas's PCID-disabled
-   single-core VM and Singularity's 2006 Athlon
-   ([baselines](research/isolation/research.md#comparison-of-the-rust-systems)).
-   With one paired measurement it also tells what a capability check
-   costs per request. The property test showed that the compiler
-   enforces none of the 19 rules, so each is a run-time check. That says
-   nothing about how many instructions an optimizer leaves on a given
-   call path. Only a measurement of that path shows the cost.
-2. **Device capabilities under Linux (I15).** This step is cheap and
-   needs only the owner's time to boot a live system. It settles the
-   FLR, ATS and IOMMU-group rows of the
-   [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08),
-   but those rows decide only which devices can be recovered. They do not
-   affect the two-paths decision. It can run beside the probe.
-3. **Capability-layer follow-ups.** These close the lost-payload gap and
-   add a faulty-device mode so that the random test covers the ring and
-   generation checks. Each is small, but none answers a new question. The
-   move-only split of `properties_harness.rs` was done on 2026-12-06.
-
-Recommendation: the boundary probe, with the Linux observation alongside
-if the owner has time.
+Recommendation: R25, with the bare-metal session alongside if the owner
+has time.
 
 ### What is settled
 
-- **Owner decisions.** Hardware walls first for every application, and the
-  wall-less path waits for this probe and for R25
+- **Owner decisions.** Hardware walls first for every application; the
+  wall-less path waits for the probe and R25
   ([decision](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)).
-  Research stays in this repository; if the probe grows into a kernel, it
-  moves to the OS repository.
-- **Lab.** QEMU on Windows can use WHPX only with the Windows Hypervisor
-  Platform feature enabled. QEMU was absent from PATH at the inventory
-  ([lab inventory](environment.md)).
-- **What the capability step leaves for this one.** In the model, every
-  authority and containment rule is a run-time check
-  ([verdict](research/isolation/application.md#capability-layer-property-test-r06-i06-i15)).
-  Their cost per request is part of the boundary cost, and it needs its
-  own paired measurement (step 3 below).
+  Speculative leaks among wall-less apps are an accepted, documented
+  weakness unless R25 finds a mitigation whose cost the owner accepts;
+  leaks of the kernel's or walled apps' secrets are not
+  ([decision](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)).
+- **Scope.** The owner chose on 2026-11-30 to go deep on the five angles
+  inside the threat model and to give the others a short map entry
+  ([security scope](research/security/application.md#scope)).
+- **What the probe leaves for this step.** Crossing costs on this machine
+  without mitigations, a threshold and workload chosen by the session
+  (1 % of a 1 µs request budget, recorded as reversible), and a probe that
+  can time a mitigation on its entry or switch path once R25 names one
+  ([verdict](research/isolation/application.md#boundary-probe-r05-r06)).
 
 ### What the step should produce
 
-1. Check that QEMU runs with WHPX on the workstation, and record the
-   versions and features in the [lab inventory](environment.md). Ask the
-   orchestration session before starting a VM.
-2. A minimal Rust kernel in QEMU with UEFI boot, serial output, paging
-   and one interrupt. *Proposal:* build it with `rustc` alone for the
-   `x86_64-unknown-uefi` target, so that no cargo build is needed. Cargo
-   would need the orchestration session's go. The probe needs `unsafe`
-   for page tables, the TSC and the interrupt; keep it in one marked
-   place.
-3. The four measurements, with the number of repetitions, medians and
-   tails, the TSC frequency, and PCID on and off. Cross-check the guest
-   timings against native measurements on the same machine. Add a fifth,
-   paired measurement: the same system call with and without a
-   capability lookup and rights check like the model's (index a slot,
-   compare the object kind, mask the rights), alternated within one run.
-   Report the difference per request and set it against a request rate
-   and a per-request budget for a named workload, agreed with the owner
-   before the run.
-4. `experiments/boundary-probe/` with the source and a README giving the
-   question, backlog IDs, hardware, software, command, dated results and
-   limits.
-5. Verdict: which boundaries are cheap enough to cross on every request,
-   and which only once per batch, and whether a capability check fits
-   the per-request budget. Without the paired measurement, limit the
-   verdict to the measured boundary costs. Add it to the
-   [isolation candidates](research/isolation/application.md), and link
-   it from the R05 and R06 backlog rows. Ask the owner whether it changes
-   the two-paths decision; do not add a decision-log entry unless the
-   owner accepts one.
-
-The owner set no threshold for "cheap enough". Ask for one before the
-run, or state the one used and why.
+1. Verify the leads in the
+   [security scope](research/security/application.md) from primary
+   sources, starting with seL4 time protection (R25), Swivel's
+   WebAssembly hardening, AMD's Zen 3 advisories, and GPU leftover memory
+   (R26). Write `research/security/research.md`.
+2. For each mitigation that applies to Zen 3, state what it closes, where
+   it runs (entry, exit, address-space switch, core switch) and its
+   published cost. Mark which costs the probe could measure on this
+   machine, and propose that measurement without running it.
+3. State the wall-less path's confidentiality: the mitigations that would
+   make it confidential and their cost, or the exact weakness the owner
+   would accept.
+4. Give the other deep angles their first verified findings, and frame the
+   threat-model question for the synthesis, as the security scope asks.
+5. Ask the owner whether the probe and R25 together change the two-paths
+   decision. Do not add a decision-log entry unless the owner accepts one.
 
 ### Reading order
 
 1. This section and [where things stand](#where-things-stand).
-2. The decision-log entry on
-   [two application paths](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first).
-3. The [comparison of the Rust systems](research/isolation/research.md#comparison-of-the-rust-systems)
-   and each system's "Evaluation, hardware and baselines" section in the
-   same note, and seL4's IPC figures in
-   [seL4 capabilities](research/isolation/sel4.md#capabilities-delegation-revocation-and-reuse).
-4. [Candidate isolation layers](research/isolation/application.md#candidate-isolation-layers)
-   and the [property-test verdict](research/isolation/application.md#capability-layer-property-test-r06-i06-i15).
-5. The [lab inventory](environment.md).
+2. The decision-log entries on
+   [two application paths](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
+   and the [accepted weakness](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness).
+3. The [security scope, questions and leads](research/security/application.md).
+4. The [boundary probe verdict](research/isolation/application.md#boundary-probe-r05-r06)
+   and its [limits](experiments/boundary-probe/README.md#limits).
+5. [Limits of language isolation](research/isolation/research.md#limits-of-language-isolation-against-hostile-code).
 
 ### Host rules
 
@@ -327,22 +323,36 @@ memory, coordinated by the Project orchestration session.
 Reordered on 2026-12-06, after the owner made maximum performance for
 selected apps a research priority
 ([working assumption](decision-log.md#2026-12-06---maximum-performance-for-selected-apps-is-a-research-priority)).
-The work that gates the wall-less path comes first. Next comes work on
+The work that gates the wall-less path comes first; R25 is now the next
+step, and the bare-metal session and crossing rates complete the probe.
+Next comes work on
 the three measured kinds of app: builds (cache and memory, then core
 use, which serves all three), games (GPU placement) and local inference. Each evaluation may reorder,
 merge or drop them. Experiment candidates end with a proposed verdict. Before
 the run, the owner confirms it and sets any threshold, as in the
 [local-inference conditions](research/local-inference/application.md#three-conclusions-to-reach).
 
-- **Security against hostile applications (R25–R32, I17–I19).** Start
-  with R25, which together with the boundary probe decides the wall-less
-  path: can wall-less apps keep secrets from each other, and at what cost?
-  Without an affordable mitigation, R25 documents that leak exactly, as an
-  [accepted weakness](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness).
-  Verify the leads and write `research/security/research.md`. Go deep only
-  on the five angles inside the threat model, and frame the threat-model
-  question for the synthesis.
-  [Scope, questions and leads](research/security/application.md)
+- **Bare-metal session on the workstation (R05, R06, I15).** Added on
+  2026-12-06; it merges the earlier Linux observation. The owner boots
+  the [boundary probe](experiments/boundary-probe/README.md)'s
+  `BOOTX64.EFI` from a FAT USB stick with Secure Boot off; the probe
+  writes `boundary-probe.txt` to the stick. In the same session he boots a
+  Linux live system, without installing it, and records `lspci -vvv` and
+  `/sys/kernel/iommu_groups`. Verdict: the PCID rows and bare-metal TLB
+  refill costs replace the probe's upper bounds; state whether a round
+  trip into another address space is still a per-batch boundary at the
+  1 % threshold. State which devices offer FLR and ATS, and whether the I225-V
+  must share an ownership unit with the chipset's USB and SATA
+  controllers; this settles the open capability rows of the
+  [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
+- **Crossing rates of the selected applications (R05, R06).** Added on
+  2026-12-06. Count the system calls and inter-process messages per
+  second that a game, a local-inference run and a build make, with
+  administrator tracing on Windows or `perf trace` on a Linux live
+  system. Verdict: for each app, the share of a core the probe's
+  crossing costs would take, and whether the wall-less path's saving
+  exceeds the 1 % threshold. Rates on Windows or Linux only approximate
+  what the apps would do on Tembrafo's interface.
 - **Extend the cache replay (R01, I01).** Give the manager the option to
   bypass admission on the existing one-pass bit. Compare identical actions
   before adding hints. Test releasing a one-pass page after a hit separately
@@ -405,13 +415,6 @@ the run, the owner confirms it and sets any threshold, as in the
   machine first, since the result depended on topology.
   [Barrelfish lead](research-backlog.md#research-leads) ·
   [Existing allocator question](research/exokernel/application.md#open-questions)
-- **Observe device capabilities under Linux (I15).** The owner boots a
-  Linux live system on the workstation, without installing it, and records
-  `lspci -vvv` and `/sys/kernel/iommu_groups`. Verdict: state which devices
-  offer FLR and ATS. Also state whether the I225-V must share an ownership
-  unit with the chipset's USB and SATA controllers. The result settles the
-  open capability rows of the
-  [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
 - **Capability-layer follow-ups (R06, I06, I15).** Two small items from
   the 2026-12-06 verdict; the third, a move-only split of
   `properties_harness.rs`, was done the same day. First, return a lost

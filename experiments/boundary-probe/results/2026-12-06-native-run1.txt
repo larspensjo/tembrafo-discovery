@@ -1,0 +1,38 @@
+== boundary probe native cross-check (Windows), experiments/boundary-probe ==
+tsc: 3393658830 Hz against QueryPerformanceCounter, 3 x 200 ms (spread 1360 Hz)
+core masks: 0x3 0xc 0x30 0xc0 0x300 0xc00 0x3000 0xc000
+
+-- timer: two fenced TSC reads back to back --
+fenced rdtsc pair                  n=100000  per op ns: min 10.01 p50 10.01 p90 20.03 p99 20.03 p99.9 20.03 max 5139.58 mean 14.78 | p50 ticks/op 34.000
+
+-- calls in one address space, blocks of 1000 dependent calls --
+inlined body (loop alone)          n=2000    per op ns: min 0.90 p50 0.91 p90 1.09 p99 1.26 p99.9 1.35 max 5.11 mean 0.95 | p50 ticks/op 3.094
+direct call                        n=2000    per op ns: min 1.13 p50 1.13 p90 1.42 p99 1.42 p99.9 1.51 max 6.16 mean 1.21 | p50 ticks/op 3.842
+indirect call (fn pointer)         n=2000    per op ns: min 1.12 p50 1.12 p90 1.13 p99 1.13 p99.9 1.15 max 12.29 mean 1.13 | p50 ticks/op 3.808
+trait-object call                  n=2000    per op ns: min 1.34 p50 1.35 p90 1.35 p99 1.36 p99.9 1.46 max 4.83 mean 1.35 | p50 ticks/op 4.590
+indirect call to cap check         n=2000    per op ns: min 2.02 p50 2.03 p90 2.03 p99 2.92 p99.9 5.29 max 6.75 mean 2.05 | p50 ticks/op 6.902
+
+-- the probe's system-call body through a pointer, blocks of 64, alternating --
+body block without check           n=2000    per op ns: min 1.40 p50 1.40 p90 1.56 p99 1.56 p99.9 1.72 max 89.69 mean 1.52 | p50 ticks/op 4.781
+body block with cap check          n=2000    per op ns: min 1.56 p50 1.72 p90 1.72 p99 1.72 p99.9 1.72 max 2.50 mean 1.71 | p50 ticks/op 5.843
+  paired difference                median pair diff +0.15 ns, mean diff +0.18 ns per op; check slower in 99.9% of pairs
+
+-- null system call: NtTestAlert --
+NtTestAlert                        n=100000  per op ns: min 300.56 p50 300.56 p90 310.57 p99 330.61 p99.9 1512.82 max 5790.80 mean 307.77 | p50 ticks/op 1020.000
+NtTestAlert block                  n=2000    per op ns: min 291.48 p50 291.79 p90 306.35 p99 349.87 p99.9 408.41 max 435.65 mean 295.14 | p50 ticks/op 990.250
+
+-- cross-core message: one cache line, round trip (one way is about half) --
+cpu 2 -> 3 (same core, other SMT thread) n=100000  per op ns: min 40.07 p50 60.11 p90 70.13 p99 70.13 p99.9 70.13 max 4718.80 mean 61.05 | p50 ticks/op 204.000
+cpu 2 -> 3 (same core, other SMT thread) block n=2000    per op ns: min 36.94 p50 38.66 p90 43.36 p99 54.94 p99.9 112.86 max 128.20 mean 40.11 | p50 ticks/op 131.218
+cpu 2 -> 4 (other core)            n=100000  per op ns: min 80.14 p50 90.16 p90 90.16 p99 100.18 p99.9 460.85 max 110085.31 mean 93.37 | p50 ticks/op 306.000
+cpu 2 -> 4 (other core) block      n=2000    per op ns: min 83.43 p50 83.90 p90 89.07 p99 131.65 p99.9 343.29 max 1607.68 mean 87.50 | p50 ticks/op 284.750
+cpu 2 -> 8 (other core)            n=100000  per op ns: min 80.14 p50 90.16 p90 100.18 p99 110.20 p99.9 430.80 max 5490.23 mean 95.90 | p50 ticks/op 306.000
+cpu 2 -> 8 (other core) block      n=2000    per op ns: min 87.50 p50 88.28 p90 91.88 p99 132.74 p99.9 156.69 max 183.78 mean 90.15 | p50 ticks/op 299.625
+cpu 2 -> 12 (other core)           n=100000  per op ns: min 90.16 p50 100.18 p90 100.18 p99 110.20 p99.9 581.08 max 8205.30 mean 99.86 | p50 ticks/op 340.000
+cpu 2 -> 12 (other core) block     n=2000    per op ns: min 91.10 p50 92.20 p90 96.89 p99 152.31 p99.9 175.01 max 200.99 mean 95.30 | p50 ticks/op 312.906
+
+-- thread switch on one logical processor: event round trip (two switches) --
+same process (no CR3 change)       n=100000  per op ns: min 1703.17 p50 1733.23 p90 1743.25 p99 2865.34 p99.9 4528.44 max 50945.01 mean 1759.46 | p50 ticks/op 5882.000
+two processes (CR3 change)         n=100000  per op ns: min 1883.51 p50 1943.62 p90 1983.69 p99 3236.03 p99.9 5079.47 max 1446227.28 mean 1998.70 | p50 ticks/op 6596.000
+
+== done ==
