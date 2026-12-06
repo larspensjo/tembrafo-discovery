@@ -55,21 +55,89 @@ recovery.
 [PTask prototype limits](research.md#prior-work-on-placing-and-sharing-computation) ·
 [Prior work on revocation](../../synthesis.md#resource-validity-under-revocation)
 
+## Tagged Rust slice functions
+
+The owner's proposal is to write one elementwise operation in Rust and call
+it on an ordinary slice. The application runtime would choose the CPU or GPU
+on each call. The proposed attribute marks the loop in this example.
+
+```rust
+#[compute_shader(elementwise)]
+fn threshold(pixels: &mut [u32]) {
+    for pixel in pixels {
+        *pixel = if *pixel >= 128 { 255 } else { 0 };
+    }
+}
+
+let mut pixels = [12, 128, 200];
+threshold(&mut pixels);
+assert_eq!(pixels, [0, 255, 255]);
+```
+
+A prototype could check the syntax of one `for x in slice` loop over a
+single `&mut [u32]` parameter. Allow assignments to `*x` built from its
+current value, integer literals, comparisons, bitwise operations, shifts by
+literal counts below 32, and `if` expressions. Calls, indexing and references
+to other state fall outside this grammar. Each iteration then touches only
+its own element, a property the attribute macro can check from tokens.
+[Rust procedural macro interface](https://doc.rust-lang.org/reference/procedural-macros.html)
+
+Generate a shared Rust element function and two callers. The CPU caller runs
+an optimized sequential loop. The GPU entry point handles one index and
+checks it against the slice length. A separate build step runs Rust GPU's
+`spirv-builder` on the generated device crate and embeds the resulting SPIR-V
+in the application. For an empty slice the wrapper returns immediately.
+Otherwise it consults the calibrated rule below, using the CPU if the GPU or
+its calibration is unavailable. It can reuse a Vulkan pipeline across calls.
+[Rust kernel and placement precedents](research.md#rust-kernels-and-automatic-device-selection)
+
+For I09, the shipped SPIR-V can run on devices that support its required
+features. The driver compiles it for the card when creating the pipeline.
+Test build reproducibility by comparing module hashes from two clean builds
+with pinned tools. After a driver update, check pipeline cache compatibility,
+rebuild incompatible caches and compare GPU output with the CPU reference.
+Identical SPIR-V can yield different device code across driver versions.
+[Vulkan pipeline cache format and compatibility](https://docs.vulkan.org/spec/latest/chapters/pipelines.html#pipelines-cache-header)
+
+Both paths must produce identical bytes and finish using the borrowed slice
+before returning. On the discrete GPU, a prototype could stage the input,
+wait for completion and copy the result back on success. Keeping the caller's
+original bytes until then would also permit a CPU retry after device failure.
+Two ordinary calls give the caller a chance to change the pixels between
+them. A chain that keeps intermediate results on the GPU needs a scope or
+buffer whose ownership spans the stages.
+
 ## First experiment
 
-On the development PC, compare equivalent CPU and Vulkan implementations of
-an integer image filter on identical tiles. Check output bytes before timing.
-Sweep tile sizes with the input and consumer on the CPU. Repeat with a chain
-that keeps intermediates on the GPU, then repeat that chain while another
-client renders frames. Charge each path for moving data from its actual producer to
-its required consumer. Record the CPU implementation and thread count, driver,
-warm-up, repetitions, bytes transferred, end-to-end latency and the renderer's
-95th-percentile frame time. Record pipeline creation separately from warm runs.
+On the Ryzen 7 5800X3D and RTX 3070 Ti, test the threshold above and a
+fixed sequence of XORs and shifts with more work per element. Use one
+`u32` per sample to avoid requiring 8-bit storage-buffer support. This moves
+four times as many bytes per transfer as packed 8-bit grayscale, so report
+the crossover for this representation. Check both paths against identical
+expected bytes, including an empty slice and a length one past a workgroup
+boundary. [Vulkan storage widths](https://docs.vulkan.org/guide/latest/extensions/shader_features.html)
 
-Use the fixed CPU and fixed GPU results to calibrate a placement rule. Compare
-it with both fixed policies on a held-out sequence of mixed tile sizes. If a
-size threshold works only when the buffers start in one location, include
-residency in the policy. If placement helps the filter but disrupts frames,
-test admission limits or smaller batches before promising latency guarantees.
-This experiment can use the stock driver while native driver ownership remains
-open.
+Calibrate once offline. Sweep tile lengths on the single-threaded release
+CPU loop and the forced Vulkan path. For each filter and producer/consumer
+pair, fit the length cutoff that minimizes total completion time, also
+allowing an always-CPU or always-GPU choice. Freeze the rule for that
+hardware and driver. On a held-out mix of lengths, compare automatic
+selection with both fixed paths, including the runtime lookup in the timing.
+
+Charge each path for moving data from its actual producer to its required
+consumer. The two cases have different timing boundaries.
+
+- For a host slice, time from function entry until the caller can read the
+  result. Include uploads, queue delay, execution, synchronization and readback.
+- For a GPU-produced image, time from the producer's completion until a
+  dependent render pass has consumed the filtered buffer. Charge the slice
+  path for bringing the input to the host and returning the result to the
+  renderer. Its wrapper sees host slices at each call. Compare the same
+  filters in a task graph that knows the endpoints and can retain GPU
+  intermediates. Read back the output for verification outside this interval.
+
+Repeat with a competing renderer. Record thread count, driver, warm-up,
+repetitions, bytes transferred, end-to-end latency and the renderer's
+95th-percentile frame time. Report pipeline creation separately from warm
+runs. If placement improves compute latency but disrupts frames, try smaller
+batches or admission limits on the stock driver.

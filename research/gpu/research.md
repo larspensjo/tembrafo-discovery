@@ -49,6 +49,40 @@ execution or a bound on how long graphics must wait for compute.
 [Khronos SPIR-V guide](https://docs.vulkan.org/guide/latest/what_is_spirv.html) ·
 [Khronos queue guide](https://docs.vulkan.org/guide/latest/queues.html)
 
+## Rust kernels and automatic device selection
+
+Holk et al. (2013) marked Rust functions with `#[kernel]` and compiled them
+to NVIDIA PTX. On a GeForce GTX 460, execution times for four numerical
+kernels were generally close to hand-written OpenCL. They measured transfers
+separately and found that their Rust host library unnecessarily uploaded
+output buffers. Comparable kernel times can still yield different call times.
+[Holk et al., §§III–V, Figs. 7–8](https://theincredibleholk.org/papers/hips2013.pdf)
+
+Rust GPU's matrix multiply example compiles a Rust shader to SPIR-V and
+dispatches it through `wgpu`. For CPU tests and debugging, conditional
+compilation removes the shader attributes and a harness calls the same
+function over the dispatch grid. Rust's experimental nightly offload API
+uses `#[offload_kernel]` to generate host and device definitions and
+`offload!` to launch a kernel.
+[Rust GPU worked example](https://rust-gpu.github.io/blog/optimizing-matmul/) ·
+[Rust offload API and launch example](https://doc.rust-lang.org/core/offload/index.html)
+
+The closest precedent for sharing one elementwise calculation is `krnl`.
+Its vector example marks the kernel function with `#[kernel]` and the
+per-element parameters with `#[item]`. When both buffers are host slices,
+the caller iterates over them and calls the same `saxpy_impl` helper as the
+GPU kernel. Buffer location determines which path the example takes.
+`krnlc` uses Rust GPU's `spirv-builder` to compile the device code for
+Vulkan 1.2 devices. [krnl compiler and example](https://github.com/charles-r-earp/krnl#krnlc)
+
+Standalone SkePU 1 trains a predictor offline on the deployment machine.
+At each call it selects a backend using context such as operand size. The
+StarPU-integrated version delegates that choice to StarPU's runtime.
+SkePU's containers track valid device copies and can defer a transfer until
+the CPU reads a result. An ordinary Rust slice exposes its elements to the
+caller as soon as the borrow ends.
+[SkePU execution plans and containers](https://www.ida.liu.se/labs/pelab/skepu/skepu1/)
+
 ## Local hardware observation
 
 On 2026-11-29 the Windows development machine reported a Ryzen 7 5800X3D and

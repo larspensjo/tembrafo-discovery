@@ -243,6 +243,12 @@ Singularity, seL4 and CHERI test each of them
 A runtime can use application knowledge of equivalent CPU and GPU functions
 and of where the next task will consume the data. That choice can be tested
 on the stock GeForce driver before Tembrafo chooses how to drive the card.
+A caller can read or change a tagged Rust slice function's output on return,
+so that call's GPU cost includes making the result visible to the CPU. A task
+graph that owns the intermediate buffer across stages can postpone a transfer
+until a CPU consumer needs it. Compare both contracts on the same filter chain.
+[Tagged slice proposal](research/gpu/application.md#tagged-rust-slice-functions)
+
 There is a dependency in the other direction. If Tembrafo is to protect a
 renderer from a background compute job, both submission paths must reach a
 component able to account for work and enforce a limit. With a host-owned

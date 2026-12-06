@@ -1,7 +1,7 @@
 # Research backlog
 
 The [original research seed](sources/OS-Research-Seed.md) preserves the discussion
-that produced R01–R19 and I01–I15. Later sessions added R20–R37 and I16–I21.
+that produced R01–R19 and I01–I15. Later sessions added R20–R39 and I16–I21.
 R identifiers refer to systems to study and I identifiers refer to project
 ideas to test. Links to topic notes and experiments show where work has begun.
 Use the [handoff](handoff.md) to choose the next session.
@@ -47,6 +47,8 @@ Use the [handoff](handoff.md) to choose the next session.
 | R35 | Paged KV-cache management (vLLM, SGLang) | How do serving systems page, share, swap or recompute KV cache, and which mechanisms survive one user with hostile applications? | [Model memory questions](research/local-inference/application.md#model-memory-as-reclaimable-memory) |
 | R36 | Learned OS policies (LinnOS) | When does a learned model inside an OS policy beat a heuristic after counting inference cost, misprediction and retraining? | [Local-inference scope](research/local-inference/application.md#scope) |
 | R37 | LLM agents as the OS interface (AIOS) | What does an agent-facing OS interface need beyond existing APIs, and whose authority does the agent exercise? | [Local-inference scope](research/local-inference/application.md#scope); I06, I18 |
+| R38 | Rust GPU kernels (Holk et al., Rust GPU, krnl) | What code can the CPU loop and GPU kernel share, and what must the build generate for each target? | [Rust kernel precedents](research/gpu/research.md#rust-kernels-and-automatic-device-selection) · I09 |
+| R39 | SkePU 1 | When can an offline placement rule predict the faster backend, and how does keeping intermediate data on the GPU change the choice? | [SkePU findings](research/gpu/research.md#rust-kernels-and-automatic-device-selection) · I02 |
 
 The *Seoul Report on Systems Research* summarizes the October 2025 SIGOPS workshop. It provides community perspectives on hardware specialization, AI and infrastructure. [SIGOPS report](https://www.sigops.org/2026/the-seoul-report-on-systems-research/)
 [Seed §11](sources/OS-Research-Seed.md#11-suggested-reading-and-iteration-order)
@@ -59,14 +61,14 @@ original proposals for I01–I15. [Seed §7](sources/OS-Research-Seed.md#7-candi
 | ID | Idea | Question to test |
 | --- | --- | --- |
 | I01 | Application-defined abstractions | When do default policies, application hints, and direct control produce different outcomes under the same resource budget? [Cache policy comparison](research/exokernel/application.md#proposed-experiments) |
-| I02 | Task-graph execution | How can a scheduler handle new dependencies, preemption, and deadlines across CPUs and accelerators? [CPU/GPU task model and placement experiment](research/gpu/application.md#a-cpugpu-task-model) |
+| I02 | Task-graph execution | How can a scheduler handle new dependencies, preemption, and deadlines across CPUs and accelerators? [CPU/GPU task model](research/gpu/application.md#a-cpugpu-task-model) and [placement experiment for slice calls and chains](research/gpu/application.md#first-experiment) |
 | I03 | Asynchronous-first OS | What ordering, cancellation, and backpressure guarantees do shared command queues need? |
 | I04 | Zero-copy communication | When does transferring buffer ownership save enough copying to justify coordinating lifetimes and DMA? [Queue and buffer candidates](research/exokernel/application.md#candidates-for-modern-evaluation) |
 | I05 | Persistent objects | How would references, permissions, and schemas survive a crash or an upgrade? |
 | I06 | Capability-based security | How can a client delegate limited authority, and how can the system revoke it? [Capability model](experiments/capability-model/README.md) and [property-test verdict](research/isolation/application.md#capability-layer-property-test-r06-i06-i15) |
 | I07 | Hot-swappable components | What must happen to live state and outstanding requests during replacement? |
 | I08 | Transactional OS state | What can rollback promise once a device or a peer has observed an operation? |
-| I09 | Hardware-aware compilation | Can hardware specialization preserve portability, reproducible builds, and safe upgrades? |
+| I09 | Hardware-aware compilation | Can hardware specialization preserve portability, reproducible builds, and safe upgrades? [Tagged Rust slice functions](research/gpu/application.md#tagged-rust-slice-functions) and [prior work on Rust kernels](research/gpu/research.md#rust-kernels-and-automatic-device-selection) |
 | I10 | Intent-based allocation | How should the allocator arbitrate conflicting latency, throughput, or energy objectives? |
 | I11 | Adaptive resource management | How do delayed or inaccurate measurements affect policy stability and overhead? |
 | I12 | Compatibility as a library | Which semantics must be shared across clients to support existing software? [Library compatibility candidate](research/exokernel/application.md#candidates-for-modern-evaluation) |
