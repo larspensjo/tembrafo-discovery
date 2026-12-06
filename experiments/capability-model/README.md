@@ -7,8 +7,10 @@ whether the driver containment rules hold under random operation sequences.
 Its first work item closes the six gaps the owner's review of 2026-12-04
 found in the [containment runtime](../revocation/README.md#containment-extension-i15-r08),
 before anything is built on it. Its second work item models capabilities
-on their own, and its third folds the runtime into that model. Items 1 to 3
-have run so far.
+on their own, and its third folds the runtime into that model. The fourth
+runs random operation sequences against that model, the fifth shows that
+the random test can fail, and the sixth records what enforces each
+invariant. All six items have run.
 
 ## Item 1: closing the containment gaps
 
@@ -741,6 +743,426 @@ the staged version of `devices.rs` has those tests.
   compiler, the tests, the ordinary run, `forged_completion` and the
   sixteen mutants gave the same results in 18 builds before the split and
   18 after, with free memory between 6,696 and 7,012 MB.
+
+## Item 4: random operation sequences
+
+Do integrity and authority confinement, in the seL4 sense, hold in the
+model of item 3 under random operation sequences? Do the containment
+rules hold as well? The check uses an independent record of the work the
+simulated device was given and actually finished, not the model's own
+tables. Items 5 and 6 then ask whether the test can fail, and what
+enforces each invariant.
+
+`properties.rs` builds the model from `devices_caps.rs`, the file that
+`devices.rs` also includes, and adds the harness in
+`properties_harness.rs`. `devices.rs` and its tests stay as recorded. The
+changes to `devices_caps.rs` add ten mutants of item 2's rules and two new
+device mutants, which only the `--cfg break_<rule>` builds compile, and a
+`physical()` accessor that only the harness calls. Neither file uses `unsafe`, and `rustc` alone
+builds them, with no crates.
+
+### What the harness checks
+
+The harness keeps its own record beside the model. It never reads the
+model's tables to decide what is right:
+
+- **Capabilities.** For each subject and slot, the record holds the
+  object a capability names, the rights and badge it may have, the device
+  mapping it carries, and every capability it was derived from. Deleting
+  an ancestor leaves that list unchanged. Revoking a capability removes
+  every capability whose list contains it. An untyped capability also
+  has its watermark: the root boots full, a retype moves it past the new
+  object, a reset starts it at zero, and a copy keeps the source's while
+  the source becomes full (rules 5, 6, 8 and 10).
+- **Objects.** Each object is recorded with the untyped object it was
+  retyped from.
+- **Memory.** A copy of the 64 KiB root region, which boots filled with
+  0xa5. Only a write the record allows, a device write the record allows,
+  or a reset changes it. A reset happens when an untyped capability with
+  no descendants in the record retypes, and it zeroes the whole region.
+- **The device.** Each submitted command, with the frame and I/O address
+  it names and, for a write, the frame's bytes at submission. The record
+  also says whether the device is still working on the command, has
+  finished it and posted its completion, has stopped it on reset evidence,
+  or has seen the kernel retire it. Ring entries are recorded in the order
+  the device posts them. Per queue, the record notes whether it is
+  deleted and, per tag, how many completions retired a command; that
+  count modulo 16 is the tag's generation.
+
+The model is trusted for three answers only: the slot a new capability
+goes into, the I/O address of a new mapping and the tag in a new
+command's CID. The record then checks each one. The base of a new object
+is not trusted: the record keeps each untyped capability's watermark, as
+rules 5, 6, 8 and 10 change it, and the base must be the one it gives.
+
+After every step the harness compares the whole of physical memory and
+every slot of every subject with the record. Some operations get checks
+of their own. The first failed check ends the sequence and reports its
+property, seed and step:
+
+| Property | A violation is |
+| --- | --- |
+| Integrity | Memory that differs from the record. A subject's capability that disappears without its own delete or a revoke of an ancestor. A new object outside its untyped region, over a live object, or at a base other than the one its untyped capability's watermark gives. A device translation that survives the removal of its mapping. A device access, for a command, that reaches memory after the command's mapping is gone or that writes through a read-only mapping. After any other step, a model count of outstanding commands that differs from the record's. |
+| Authority confinement | A capability the record does not allow: one no permitted operation made, one that survived a revoke, or one whose rights, badge or mapping exceed the record's. An operation that succeeds without the capability it needs: a transfer without an endpoint holding Write and Grant, or to a receiver without Read on it; a read, write or map without the right; a submit through another device's mapping; a copy or transfer of an untyped capability that has descendants (rule 7); deleting a queue that is not live, or re-creating one that was not deleted. |
+| No frame reclaimed while mapped | A new object over a frame that a live mapping still names. |
+| No I/O address reused while a command names it | A new mapping at an address that an outstanding command names, or that a live mapping holds. A command is outstanding while the device works on it and after it posts the completion, until the kernel reads that completion or reset evidence stops the command (rule 16). |
+| At most one command retired per completion | A completion that retires a command other than the one the device finished and reported under that key: a command the device has not finished, a stopped one or a retired one. Also a read that returns a different number of results than the record has entries, or after which the model's count of outstanding commands differs from the record's. A new command whose CID names an unknown or deleted queue, a tag past the queue's depth, a tag that an outstanding command holds, or a generation other than the tag's completions modulo 16. A CID that comes back other than after a multiple of 16 completions on its tag, or, with no completion between, after reset evidence stopped the earlier command. |
+| Reset evidence | Queue deletion or a controller reset that returns a set of commands other than those the device still held, or a lost write without the bytes it was submitted with. Afterwards, a model count of outstanding commands that differs from the record's. |
+
+Authority confinement here means agreement with a record of the
+operations that succeeded. The harness detects three kinds of
+discrepancy: a capability, right, badge or mapping that no recorded
+operation produced; one that survived a revoke of its ancestor; and an
+operation that succeeded without the capability its rule requires.
+seL4's theorem says something else. The protection state stays within a
+given policy over labels
+([Sewell et al., ITP 2011, §3.3 and Theorem 2](https://sel4.systems/Research/pdfs/sel4-enforces-integrity.pdf)).
+The harness has no label policy and no mapping from its subjects and
+objects to labels. Agreement with the record therefore does not show that
+authority stays within any particular policy. That claim would need an
+explicit policy and mapping. The record also rests on rules that the
+model's author wrote from this README, so a mistake shared by both would
+go unnoticed.
+
+The harness also counts one path that it does not treat as a violation.
+The README for item 3 named it in its limits: a lost write's bytes can go
+to a subject that neither submitted the write nor holds Read to its
+frame.
+
+### Generator and configurations
+
+The generator is splitmix64 (Steele, Lea and Flood, OOPSLA 2014), seeded
+per sequence, so the seed alone reproduces a sequence. Each sequence first
+retypes two 16 KiB untyped regions from the root. Then it draws from
+fifteen operations, by weight: retype 10, derive 7, transfer 6, delete 6,
+revoke 3, write 6, read 3, map 9, submit 14, device access 8, device
+finish 12, reap 9, delete queue 2, re-create queue 3, controller reset 1.
+The acting subject is usually one that holds the capabilities the
+operation needs, and one time in ten any subject. One slot in twenty is
+any slot number, including one past the end. A device works only on a
+command the record says it has. When it has none, the step submits a
+command instead. The simulated device is honest: it finishes a command
+once and posts the completion on the queue's own ring. In the
+`forged_completion` build the driver can also post an entry for a command
+the device has not finished, with weight 4.
+
+The two configurations, their sizes and their seeds were fixed before the
+recorded runs:
+
+| Configuration | Subjects, slots | Devices: queue rings, depth | Sequences × steps | Seeds |
+| --- | --- | --- | --- | --- |
+| `full` | 3, 20 each | device 0: rings 0, 0, 1 (queues 0 and 1 share ring 0), depth 2; device 1: ring 0, depth 2 | 1,000 × 2,000 | 0x2026_1206_0000_0000 + i |
+| `single` | 2, 12 each | device 0: ring 0, depth 1 | 1,000 × 2,000 | 0x2026_1206_0001_0000 + i |
+
+`single` never has more than one command outstanding. Each configuration
+must also cover the generation wrap. At least one submit must return the
+same CID as an earlier command on that queue, after a multiple of 16
+completions on the tag, for a frame retyped from an untyped region whose
+memory is disjoint from that of the earlier frame's region. Otherwise the
+test fails for want of coverage. Three chosen scenarios, fixed step lists
+after the same setup, cover cases that random sequences reach rarely or
+end before checking: two outstanding commands and one ring entry
+(`two_outstanding_one_entry`), a freed hole below the watermark that no
+live object overlaps (`below_watermark_hole`), and a posted, unread
+command whose mapping is gone (`posted_address_held`).
+
+### Command
+
+Run from this directory in PowerShell on the same workstation and
+compiler as items 1 to 3, through the guard of item 3's recipe. The
+property test is built with `-O` and keeps overflow checks, because
+it runs 4 million steps. A debug build took 479 s for 500,000 steps.
+
+```powershell
+function Invoke-GuardedRustc {
+    $freeMb = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
+    if ($freeMb -lt 5000) { throw "Refused: $freeMb MB free, below 5,000 MB" }
+    rustc @args
+}
+$ErrorActionPreference = 'Stop'
+$opt = '-O', '-C', 'overflow-checks=on', '-D', 'warnings'
+New-Item -ItemType Directory -Force build | Out-Null
+Invoke-GuardedRustc --test @opt properties.rs -o build\properties_test.exe
+if ($LASTEXITCODE -eq 0) { .\build\properties_test.exe --test-threads=1 }
+Invoke-GuardedRustc @opt properties.rs -o build\properties.exe
+if ($LASTEXITCODE -eq 0) { .\build\properties.exe }   # summary of both configurations
+# Replay one sequence step by step: .\build\properties.exe single 0x2026120600010000
+# Each build below must fail one or more tests, except the two that item 5 names.
+$builds = 'forged_completion', 'break_revoke', 'break_rights', 'break_reset_zero',
+    'break_watermark', 'break_receiver', 'break_reparent', 'break_revoke_first',
+    'break_untyped_full', 'break_copy_watermark', 'break_align', 'break_map_child',
+    'break_map_parent', 'break_copy_mapping', 'break_invalidate', 'break_map_rights',
+    'break_wrong_device', 'break_quarantine', 'break_quarantine_last',
+    'break_quarantine_posted', 'break_wrong_ring', 'break_generation',
+    'break_reap_extra', 'break_epoch', 'break_epoch_any', 'break_payload',
+    'break_payload_prefix', 'break_reset_rings', 'break_reset_scope'
+foreach ($m in $builds) {
+    Invoke-GuardedRustc --test @opt --cfg $m properties.rs -o "build\prop_$m.exe"
+    if ($LASTEXITCODE -eq 0) { & ".\build\prop_$m.exe" --test-threads=1 }
+}
+# A failure names its build, configuration and seed. The generator's weights
+# depend on the build, so replay it with an ordinary build of the same --cfg:
+Invoke-GuardedRustc @opt --cfg break_epoch properties.rs -o build\replay_break_epoch.exe
+if ($LASTEXITCODE -eq 0) { .\build\replay_break_epoch.exe full 0x2026120600000004 }
+# devices.rs is unchanged in behaviour: item 3's recipe gives its results.
+```
+
+The session ran the same `rustc` and executable commands from Git Bash,
+behind the same check.
+
+### Results on 2026-12-06
+
+These are the results after the
+[review of items 4 to 6](#review-of-items-4-to-6-2026-12-06). The
+counts that existed before it did not change; the review added the
+disjoint-region and posted-interval counts and the scenarios.
+
+- **Tests.** All three passed. Across 2,000 sequences and 4,004,000
+  steps, setup included, no property was violated, and the three chosen
+  scenarios ran without a violation.
+- **Coverage, `full`.** 1,000 sequences, 2,002,000 steps. The device
+  retired 22,491 commands through completions, and one tag saw up to 35
+  completions in a sequence. 857 submits reused a CID past the
+  16-completion wrap. In 410 of them the frame came from another untyped
+  object than the earlier command's frame, and in 135 from a region with
+  disjoint memory. 11,831 reused one after reset evidence. Up to six
+  commands were outstanding on one device. 2,860 maps happened while a
+  posted, unread command held an address whose mapping was gone. Successful operations: retype 18,908, derive
+  65,997, transfer 5,883, delete 82,958, revoke 41,680, write 46,272,
+  read 27,143, map 26,819, submit 36,117, device access 19,606, device
+  finish 31,839, reap 175,643, delete queue 6,471, re-create 2,157,
+  controller reset 7,005.
+- **Coverage, `single`.** 2,002,000 steps. 5,738 commands retired, up to
+  55 completions on the one tag, 667 wrap reuses, 205 of them from
+  another untyped object and 49 from a disjoint region, and 1,919 reuses
+  after reset evidence. At most one command was outstanding. 312 maps
+  happened while a posted, unread command held an unmapped address.
+- **Lost-write bytes.** 6,810 lost writes in `full` and 1,058 in `single`.
+  35 and 23 of them went to a subject that neither submitted the write
+  nor held Read to its frame. The first, `single` seed
+  0x2026_1206_0001_0085 at step 148: subject 0 gave subject 1 a copy of
+  the device capability. Subject 1 then reset the controller and received
+  the bytes of subject 0's write, from a frame to which it held no Read
+  right.
+- **Device accesses.** None that the record allowed was refused.
+- **`devices.rs`.** With the changed `devices_caps.rs`, its 19 tests
+  passed, its ordinary run printed the same seven `ok` lines, and
+  `forged_completion` printed "forged completion accepted: address
+  reused".
+
+The summary binary runs both configurations and the scenarios in about
+12 s.
+
+Before the configurations were fixed, two trial runs used 200 sequences
+each and an earlier generator. That generator chose the acting subject
+uniformly, and when the device had no command it read a ring. A debug
+trial took 479 s and found no violation, but `single` failed its coverage
+condition: with 500 steps per sequence no tag passed 12 completions. The
+generator then chose actors that hold the needed capabilities and
+submitted instead of idling. The trial ran again with `-O` and found no
+violation, and the sizes above were set before the recorded run.
+
+## Item 5: showing that the test can fail
+
+Every build in the item 4 recipe either undoes one rule of the model or
+lets the driver write a completion ring. Sixteen device mutants are item
+3's. Two are new, added after the review: `break_quarantine_posted`
+releases an unmapped address when a completion is posted, before the
+kernel reads it (rule 16), and `break_reap_extra` lets a completion also
+discard the queue's next outstanding command (rule 17). Ten item 2
+mutants were re-added to `devices_caps.rs` with the code
+`capabilities.rs` uses for them, six with item 4 and four after the
+review. Against `devices.rs`'s tests they fail the item 2 tests that item
+2's table names (rules 3; 1 and 9; 5, 6 and 8; 5, 8 and 10; 9; 4; and
+for the four later ones 7; 8; 8; 10). Two also fail a device test
+through a consequence: `break_reset_zero` fails rule 13 and
+`break_reparent` fails rule 12. `break_quarantine_posted` fails rule 16's
+test, and `break_reap_extra` rules 16 and 17. All 29 builds compiled with
+`-D warnings`. The table gives the results after the review.
+
+| Build | `full`: first violation (seed, step) | `single`: first violation (seed, step) |
+| --- | --- | --- |
+| `forged_completion` | Completion: a completion retired a command the device has not finished (…0000_0000, 893) | the same (…0001_0000, 53) |
+| `break_revoke` | Integrity: device 1 still reaches 0x4000 after the revoke that removes its mapping (…0000_0000, 142) | Confinement: a frame capability survived a revoke of its ancestor (…0001_0000, 561) |
+| `break_rights` | Confinement: rights Rights(3) above the record's Rights(1) after a derive (…0000_0000, 9) | the same kind (…0001_0000, 427) |
+| `break_reset_zero` | Integrity: 0xa5 at 0x100000 where the record has 0 (…0000_0000, 1) | the same (…0001_0000, 1) |
+| `break_watermark` | Integrity: a new frame at 0x101000, below the watermark 0x102000 (…0000_0000, 179) | the same, 0x105000 below 0x108000 (…0001_0000, 15) |
+| `break_receiver` | Confinement: a transfer to a subject without Read on the endpoint (…0000_0000, 214) | the same (…0001_0000, 44) |
+| `break_reparent` | Confinement: an endpoint capability survived a revoke of its ancestor (…0000_0000, 170) | a frame capability, the same (…0001_0000, 286) |
+| `break_revoke_first` | Confinement: an untyped capability with descendants was copied (…0000_0000, 12) | the same (…0001_0000, 14) |
+| `break_untyped_full` | Integrity: a new endpoint at 0x10d000, below the full watermark 0x110000 of a copy's source (…0000_0001, 776) | a new 16 KiB untyped object at 0x100000, below 0x104000 (…0001_0000, 127) |
+| `break_copy_watermark` | Integrity: 0xe0 at 0x100667 where the record has 0 after a copy's reset (…0000_0001, 767) | the same kind, 0xb5 at 0x104bd7 (…0001_000b, 292) |
+| `break_align` | Integrity: a new frame at 0x104010, which the watermark rounds up to 0x105000 (…0000_0000, 28) | a new 8 KiB untyped object at 0x105000, rounded up to 0x106000 (…0001_0000, 11) |
+| `break_map_child` | Integrity: device 1 still reaches 0x2000 after the revoke that removes its mapping (…0000_0000, 142) | Confinement: a mapping capability survived a revoke (…0001_0001, 327) |
+| `break_map_parent` | the same as `break_map_child` (…0000_0000, 142) | the same as `break_map_child` (…0001_0001, 327) |
+| `break_copy_mapping` | Confinement: a copy carries a mapping (…0000_0000, 106) | the same (…0001_0000, 107) |
+| `break_invalidate` | Integrity: device 1 still reaches 0x1000 after a delete (…0000_0000, 102) | the same, device 0 (…0001_0000, 104) |
+| `break_map_rights` | Integrity: a device wrote through a read-only mapping (…0000_0000, 499) | the same (…0001_0020, 269) |
+| `break_wrong_device` | Confinement: a submit through another device's mapping (…0000_0000, 33) | passes: one device |
+| `break_quarantine` | Address reuse: a new mapping took 0x6000 while posted, unread command 0x5000 names it (…0000_0000, 636) | the same, 0x2000 and command 0x0 (…0001_0004, 72) |
+| `break_quarantine_last` | Address reuse: a new mapping took 0x6000 while posted, unread command 0x5000 names it (…0000_0000, 651) | passes: one command at a time |
+| `break_quarantine_posted` | Address reuse: a new mapping took 0x4000 while posted, unread command 0x5000 names it (…0000_0006, 520) | the same, 0x1000 and command 0x0 (…0001_000b, 57) |
+| `break_wrong_ring` | passes | passes |
+| `break_generation` | passes | passes |
+| `break_reap_extra` | Completion: a later completion retired nothing, because an earlier one had discarded its command (…0000_0000, 282) | passes: one command at a time |
+| `break_epoch` | Completion: a stale entry retired a command stopped on reset evidence (…0000_0004, 270) | the same (…0001_002b, 137) |
+| `break_epoch_any` | the same (…0000_0042, 1,037) | passes: one ring |
+| `break_payload` | Reset evidence: a lost write without its bytes (…0000_0000, 63) | the same (…0001_0000, 66) |
+| `break_payload_prefix` | the same (…0000_0000, 63) | the same (…0001_0000, 66) |
+| `break_reset_rings` | Completion: two results from a ring with one entry in the record (…0000_0000, 147) | one result from an empty ring (…0001_0001, 55) |
+| `break_reset_scope` | Reset evidence: the reset returned none of queue 2's two commands (…0000_0000, 121) | passes: one queue |
+
+Seeds are abbreviated: …0000_0042 is 0x2026_1206_0000_0042. No first
+violation came later than step 1,037 of its sequence. The chosen-scenario
+test fails on six builds: `break_reset_zero` in every scenario, at the
+setup's first retype; `break_watermark` in `below_watermark_hole`, at the
+watermark check; `break_invalidate` in `posted_address_held`, when the
+mapping is deleted; `break_quarantine` and `break_quarantine_posted` in
+`posted_address_held`, at the new mapping; and `break_reap_extra` in
+`two_outstanding_one_entry`, at the outstanding-count check.
+
+- **`forged_completion` fails with one outstanding command.** In `single`,
+  seed 0x2026_1206_0001_0000, the driver posts a completion for the only
+  command at step 49. The device writes into the frame at step 52, and the
+  kernel retires the command at step 53. The sequence stops there. The
+  command's mapping was still live, so the address was not yet free. The
+  address reuse that follows is the one `devices.rs --cfg
+  forged_completion` shows. The test detects the risk; no rule of the model
+  closes it.
+- **Two rule mutants pass.** `break_wrong_ring` and `break_generation`
+  remove checks that only a stale or misdirected completion can exercise.
+  The honest device posts each completion once, on the queue's own ring.
+  A stale entry can come only from a deleted queue. Rule 18 keeps that
+  queue from returning until its ring is drained, and rule 19's reset
+  empties the rings. So under this threat model, which trusts device
+  firmware, the generation bits and the ring check never decide anything,
+  and 1,524 CID reuses past the wrap retired nothing wrongly. Both checks
+  matter against a device that posts late or misdirected completions, or
+  against a driver that writes the ring. Rule 17's chosen scenario in
+  item 3 still tests them. The random test does not.
+- **Single-device, single-queue configurations miss five mutants** that
+  need a second device, ring, queue or command, as the table shows. `full`
+  catches each of them.
+
+## Item 6: what enforces each invariant
+
+- **The compiler.** It keeps capabilities, mappings and commands inside the
+  model: a caller names slot, device, queue and ring numbers, and private
+  fields stop it from building or altering a capability. Safe Rust keeps
+  the model's own memory sound. The compiler does not enforce who acts:
+  the model trusts the acting subject's number, as item 2 records. All 28
+  rule mutants and `forged_completion` compiled, so it enforces none of
+  the 19 rules. In this item it caught one defect, in the harness: a
+  match over the model's refusals that missed cases (E0004).
+- **Run-time checks, guarded by tests.** All 19 rules. The random test
+  caught 26 of the 28 rule mutants tried: ten of item 2's nineteen, item
+  3's sixteen and two added after the review. Item 3's chosen scenarios
+  cover the other two. The nine item 2 mutants that were not ported say
+  nothing about the random test either way.
+- **Broken by the random test.** No rule of the unmodified model. The test
+  found no integrity or confinement violation, no frame reclaimed while
+  mapped, no I/O address reused while a command named it and no
+  completion that retired more than one command. Outside those
+  properties, it counted 58 lost writes whose bytes went to a subject
+  without Read to the frame. The model hands reset evidence's payloads to
+  any holder of the device capability. That is a confidentiality gap, not
+  an integrity or confinement violation, and the item 3 limits predicted
+  it.
+
+### Limits
+
+- The test samples. It ran 4 million steps of two small configurations:
+  at most three subjects, two devices, six tags, 64 KiB of memory and one
+  thread. It proves nothing about larger configurations or other orders.
+- The record is not independent of the rules. The harness re-implements
+  the derivation tree, rights masking, transfer checks and reset
+  condition from this README. A misreading common to the README, the
+  model and the record would pass.
+- Authority confinement is checked against the operations that succeeded,
+  not against a label policy that seL4's theorem would use. Integrity
+  covers memory, capability slots and, of the device, its outstanding
+  commands, queue deletion and tag generations. Ring epochs are not
+  recorded, so rule 18 is checked only through its consequences.
+- The simulated device is honest, so device misbehaviour outside the
+  threat model is not generated. That is why `break_wrong_ring` and
+  `break_generation` pass.
+- A sequence stops at its first violation. The `forged_completion` run
+  therefore shows the wrong retirement but not the address reuse after
+  it.
+- The re-added mutants are ten of item 2's nineteen. Nine were not
+  ported: `break_write_only`, `break_badge`, `break_copy_child`,
+  `break_reset_children`, `break_grant`, `break_send_write`,
+  `break_receiver_read`, `break_transfer_rights` and `break_bounds`.
+- The harness reads physical memory through `physical()`, an accessor that
+  only the oracle uses. The model's subjects cannot call it.
+- `properties_harness.rs` has 1,579 lines, over the 1,000-line mark at
+  which the project splits Rust files. A move-only split is a follow-up.
+
+Before the review, the files had 98 lines (`properties.rs`) and 1,343 lines
+(`properties_harness.rs`); `devices_caps.rs` grew from 879 to 939. The
+session ran 64 builds. The first failed to compile with the harness's
+E0004; every other build compiled. They were two trial builds, the 24
+builds of a first sweep, a rebuild after the harness changed how it
+classifies one violation, the summary and replay binaries, three
+`devices.rs` builds, six re-added mutants against `devices.rs`, the 24
+recorded builds, and the summary binary again on the final code, which
+printed the same figures. No build was refused; free memory before them
+was between 7,104 and 9,357 MB.
+Authoring and verification times were untracked.
+
+### Review of items 4 to 6, 2026-12-06
+
+A review of the staged version raised twelve findings: six on gaps in the
+harness's checks, three on what the notes claim, two on the next step's
+plan and one on the build-and-replay instructions. All held when checked
+against the code. None found a defect in the model's rules, so the
+unmodified model behaves as before. Where a finding concerned a check,
+a mutant or scenario that the old check let through was run against the
+staged harness first.
+
+| Finding | Version before the review | Fix |
+| --- | --- | --- |
+| 1. Address held until the kernel reads the completion | The address-reuse check looked only at commands the device was still working on. After the device posted a completion, the command stayed outstanding until the kernel read it, and a reuse in that interval went unchecked. | The check covers every outstanding command, as rule 16 says. New mutant `break_quarantine_posted` releases an unmapped address at posting. The staged harness missed it in `single` and found it in `full` only at seed …0000_0014, step 1,016, through another command still at work. Now it fails in both configurations and in the scenario `posted_address_held`. `break_quarantine` and `break_quarantine_last` now fail earlier, at posted commands. |
+| 2. Commands a completion retired | A read of a ring was checked by its number of results and each reported key. A read that also silently discarded another outstanding command passed at that step. | After every step, the model's count of outstanding commands on each device must equal the record's. New mutant `break_reap_extra` discards a second command at a completion. In `full` both versions catch it later, when that command's own completion retires nothing; `single` never has two commands. The scenario `two_outstanding_one_entry` ends right after the read, and only the count check catches it. |
+| 3. A new command's CID | The record took the model's generation bits, checked only that no outstanding command had the same whole CID, and used zero for an unknown queue or tag. It counted every short-interval reuse as one after reset evidence. | The record tracks deleted queues and each tag's completions. A new CID must name a live queue, a tag within the depth that no outstanding command holds, and the tag's generation. A reuse counts as past the wrap only after a multiple of 16 completions, and as after reset evidence only if reset evidence stopped the earlier command and nothing completed since. Anything else is a violation. None occurred, and the counts are unchanged. |
+| 4. Disjoint regions | The coverage counter compared the parent untyped objects' identities. In 275 of 410 counted reuses in `full`, and 156 of 205 in `single`, the two parents' memory overlapped. | The summary reports both. The coverage condition now requires disjoint memory and holds with 135 and 49 cases. |
+| 5. The watermark | The retype check tested containment and overlap with live objects. A frame placed in a freed hole below the watermark, beside a live sibling, passed both, and the record's copy of memory kept the hole's old bytes. Both detections of `break_watermark` were overlaps. | The record keeps each untyped capability's watermark, and a new object's base must be the watermark rounded up to the object's size. `below_watermark_hole` puts a frame where no live object overlaps it; `break_watermark` now fails there, and in a scratch copy with the watermark check removed it passes. Four more item 2 mutants were re-added. The staged harness missed `break_align` and caught `break_revoke_first`, `break_untyped_full` and `break_copy_watermark` only through later consequences. The new checks catch the first three at the faulty step. |
+| 6. Verdict scope | The isolation note said the tests caught every single-rule break the threat model can produce, while six of item 2's nineteen mutants had been ported. On a copy or transfer, the record accepted an untyped capability with descendants (rule 7). | The record checks rule 7 on both paths. The notes state the result for the mutants tried, 26 of 28, and name the nine not ported. |
+| 7. Comparison with seL4's theorem | The README called the record check stricter than seL4's authority confinement. | The README says which discrepancies the harness detects and that a policy claim would need an explicit label policy and mapping. |
+| 8. Replay | A failure printed `properties.exe <config> <seed>`, but the recipe built the mutants only as test binaries, and the generator's weights depend on the build. | A failure names its build's `--cfg`. The recipe builds the replay binary with the same `--cfg`. For `break_epoch`, `full` seed …0000_0004, the replay reported the same property, Completion, at the same step, 270. |
+| 9. Memory comparison | After a full comparison, the harness filtered all 65,536 indices on its result, so an unoptimized build walked them on every step. | The search for the first difference runs only when the buffers differ. |
+| 10. Per-request cost | The proposed boundary probe promised to decide whether a capability check is affordable per request without measuring one, and treated the compiler's failure to enforce the rules as evidence about optimized code. | The handoff adds a paired measurement of the same system call with and without a lookup and rights check, set against a stated request rate and budget, or limits the verdict to measured boundary costs. |
+| 11. Generation width | The proposed faulty-device follow-up would name a necessary generation width without bounding how often a tag is reused before a late entry arrives. | The follow-up reports the widths and lateness it tested; a necessary width needs a stated bound and the assumption that enforces it. |
+| 12. Decision count | The synthesis spoke of two accepted decisions after a third was added. | It says three. |
+
+Results on 2026-12-06, on the same workstation and compiler:
+
+- **Tests.** All three passed, with the counts given under
+  [results](#results-on-2026-12-06) above. The summary binary printed the
+  same figures and the three scenarios.
+- **Mutants.** All 29 builds compiled with `-D warnings`. 27 failed one or
+  more tests, as the item 5 table shows. `break_wrong_ring` and
+  `break_generation` still pass.
+- **Gap check.** The six new mutants against the staged harness with the
+  changed model: `break_align` passed both tests; `break_quarantine_posted`
+  passed `single`; the other four failed later or through consequences, as
+  the table above says. With the watermark, count and address checks
+  reverted in a scratch copy, each scenario passed on its mutant.
+- **`devices.rs`.** With the changed `devices_caps.rs`, its 19 tests
+  passed, its ordinary run printed the same seven `ok` lines, and
+  `forged_completion` printed "forged completion accepted: address
+  reused".
+
+The files now have 124 lines (`properties.rs`) and 1,579 lines
+(`properties_harness.rs`); `devices_caps.rs` has 971. The review took 53
+builds: the test binary twice, the 29 recorded builds, six gap-check
+builds of the staged harness, three scratch builds with checks reverted
+(without `-D warnings`), the replay and summary binaries twice (the
+first two refused by `-D warnings` because the summary binary did not yet
+run the scenarios), three `devices.rs` builds and six new mutants against
+`devices.rs`. No build was refused; where logged, free memory before them
+was between 7,331 and 8,158 MB. Authoring and verification times were
+untracked.
 
 [untyped]: https://github.com/seL4/seL4/blob/17.0.0/src/object/untyped.c
 [cnode]: https://github.com/seL4/seL4/blob/17.0.0/src/object/cnode.c

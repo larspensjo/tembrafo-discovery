@@ -67,7 +67,12 @@ For the owner's possible wall-less application path, also ask whether a
 specific runtime keeps applications that share an address space confidential
 from each other on the workstation's CPU, under which hardware assumptions
 (SMT, microcode, memory-subsystem attacks) and at what cost. Swivel's
-WebAssembly hardening is the starting point.
+WebAssembly hardening is the starting point. If no mitigation's cost is
+acceptable, the owner accepts leaks among wall-less apps as a documented
+weakness ([decision](../../decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)). R25 should
+then state the weakness exactly: which variants, under which hardware
+settings, and what an app can read. Leaks of the kernel's or walled apps'
+secrets are not covered by that acceptance.
 [Option D](../isolation/application.md#option-d-two-application-paths) ·
 [Limits of language isolation](../isolation/research.md#limits-of-language-isolation-against-hostile-code)
 [GPU ownership](../../synthesis.md#gpu-ownership-and-task-placement)

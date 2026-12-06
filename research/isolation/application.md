@@ -346,10 +346,10 @@ Statements marked *inference* are this project's reasoning.
   Later on 2026-12-05 it folded the fixed runtime into the capability
   model, with device mappings as children of frame capabilities
   ([item 3](../../experiments/capability-model/README.md#item-3-devices-in-the-capability-model)).
-  Those results come from chosen scenarios, one test per gap or rule. Still
-  unverified: the rules under random operation sequences, the 16-completion
-  generation wrap, and whether a random test reports `forged_completion` as
-  a violation. The model
+  Those results come from chosen scenarios, one test per gap or rule. On
+  2026-12-06 random operation sequences checked the rules, the
+  16-completion generation wrap and `forged_completion`
+  ([verdict](#capability-layer-property-test-r06-i06-i15)). The model
   is still single-threaded and trusts IOMMU invalidation and reset evidence
   as method calls.
 - **Matching needs three guards, each with a bound.** A completion must
@@ -469,6 +469,74 @@ Open items from this step:
   which clients a narrower failure affects.
 - **Driver VM restart time and client replay.** Both remain unmeasured.
 
+## Capability-layer property test (R06, I06, I15)
+
+Result of 2026-12-06. The question was whether seL4-style integrity and
+authority confinement hold in a small Rust model of capability derivation,
+revocation, untyped memory and device mappings, and whether the
+containment rules hold under random operation sequences. Evidence:
+[items 4 to 6](../../experiments/capability-model/README.md#item-4-random-operation-sequences)
+of the [capability model](../../experiments/capability-model/README.md).
+The results come from a model, not a kernel. Statements marked
+*inference* are this project's reasoning.
+
+- **No property broke in the model.** 4 million random steps in two
+  configurations found no integrity or confinement violation. No frame
+  was reclaimed while mapped, no I/O address was reused while a command
+  named it, and no completion retired more than the one command it
+  reported. The check compares each step with the harness's own record of
+  capabilities, memory and the simulated device's work, not with the
+  model's tables. Over 1,500 command identifiers were reused past the
+  4-bit generation wrap, 184 of them for frames from untyped regions with
+  disjoint memory, and none retired the wrong command.
+- **The test can fail.** It caught 26 of the 28 rule mutants tried,
+  each within 1,037 steps: ten of item 2's nineteen, item 3's sixteen, and
+  two added after the review of 2026-12-06. The nine item 2 mutants that
+  were not ported were not tried. It also caught the `forged_completion` path, in a
+  configuration where at most one command is ever outstanding. The two it
+  missed remove the ring check and the generation check. With an honest
+  device and the drain and reset rules, no stale or misdirected completion
+  exists for them to stop. *Inference:* under the threat model, which
+  trusts device firmware, both are defence in depth. They matter against
+  a faulty device or a driver that writes the ring, and item 3's chosen
+  scenarios still test them.
+- **What enforces what.** The compiler keeps capabilities, mappings and
+  commands unforgeable and the model's memory sound. It does not enforce
+  who acts, and it enforces none of the 19 rules: every mutant compiled.
+  All 19 are run-time checks that only tests guard. This matches seL4's
+  experience that a type-safe language covers part of the memory and
+  typing invariants, but not the authority invariants
+  ([TOCS 2014, §4.9](sel4.md#what-the-proofs-establish)).
+- **One gap outside the properties.** Reset evidence returns a lost
+  write's bytes to whichever subject presents the device capability. In
+  58 cases the bytes went to a subject that neither submitted the write
+  nor held Read to its frame. That breaks confidentiality, not integrity
+  or confinement, and item 3's limits predicted it. *Proposal:* return
+  the bytes only to the submitter, or only to a subject that holds Read
+  to the frame.
+- **Still open.** `forged_completion`: the random test now detects it, but
+  no rule closes it. Trusted code must still read completions from a ring
+  the driver cannot write ([containment verdict](#driver-containment-and-recovery-i15-r08)).
+
+**Verdict.** The type system enforces unforgeable capabilities and nothing
+about authority. Derivation, revocation, untyped reset, mapping removal,
+address quarantine, completion matching and reset evidence all need
+run-time checks guarded by tests. In the model, those tests held under
+random sequences and caught 26 of the 28 rule mutants tried. The two they
+missed need a stale or misdirected completion, which the honest device
+never produces, and nine of item 2's mutants were not tried.
+*Inference:* the model does not yet justify weighing selective proof.
+None of the
+[decision's revisit conditions](../../decision-log.md#2026-12-03---assure-the-kernel-core-with-safe-rust-and-tests-before-proof)
+is met. The tests bounded every defect they found, and the model is not
+the kernel's capability core. It does name the narrow target a proof
+would weigh: the reset invariant. A region resets only when no
+capability, mapping included, descends from its untyped capability, and a
+mapping's removal invalidates the translation first (rules 3 to 6, 12, 13
+and 16). Every reclaim depends on it, and the compiler enforces none of
+it. The harness's record can serve as a differential oracle against the
+kernel's capability code once that exists.
+
 ## Open questions for the next steps
 
 - **Workstation boundary probe:** On Tembrafo's Ryzen 7 5800X3D (rather than
@@ -492,8 +560,10 @@ Open items from this step:
   are removed and invalidated. An outstanding command then holds its key
   and I/O address but not the frame. Eight device rules pass their chosen
   scenarios, and each fails on a build that breaks it alone. Again the
-  compiler enforces none. No property test has run, so whether integrity
-  and authority confinement hold is still open.
+  compiler enforces none. *Answered 2026-12-06 for the model:* random
+  operation sequences found no violation, and caught 26 of the 28 rule
+  mutants tried and the `forged_completion` path; see the
+  [property-test verdict](#capability-layer-property-test-r06-i06-i15).
 - **Hardware memory tagging:** Apple states that its EMTE-based protection
   runs on A19 and M5 processors, while x86 ChkTag had no published
   specification or silicon on 2026-12-03. If ChkTag ships, could tagging
@@ -546,10 +616,19 @@ walls for selected apps.
 
 **Still open:**
 
+*Since 2026-12-06* the wall-less path is a research priority, as part of
+the owner's goal of maximum performance for selected apps
+([working assumption](../../decision-log.md#2026-12-06---maximum-performance-for-selected-apps-is-a-research-priority)).
+Whether to build it is still decided after the boundary probe and R25.
+
 - Whether to build the wall-less path.
 - Its checked format and verifier.
 - Where its apps run.
-- Its confidentiality, after R25.
+- Its confidentiality, after R25. *Since 2026-12-06:* if R25 finds no
+  mitigation whose cost the owner accepts, speculative leaks among
+  wall-less apps are an accepted, documented weakness. Leaks of the
+  kernel's or walled apps' secrets are not accepted
+  ([decision](../../decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)).
 
 The evaluation below informed the decision.
 

@@ -130,3 +130,50 @@ Refs: [Option D](research/isolation/application.md#option-d-two-application-path
 [Limits of language isolation](research/isolation/research.md#limits-of-language-isolation-against-hostile-code) ·
 [Singularity protection domains](research/isolation/singularity.md#where-each-guarantee-comes-from) ·
 2026-11-30, Threat model: hostile applications, faulty drivers.
+
+## 2026-12-06 - Maximum performance for selected apps is a research priority
+Kind: Working assumption (owner)
+Decision: Maximum performance for applications the owner selects is a
+priority goal. Research toward it moves to the front of the research order.
+That covers the wall-less application path and other mechanisms the
+research suggests, such as better memory allocation. Performance is
+measured on three kinds of selected application: games and 3D rendering,
+local AI inference, and builds and compiles.
+Limits: Refines the 2026-12-03 decision on two application paths without
+reversing it. Every app can still run behind hardware walls, and that path
+is still built first. Whether to build the wall-less path is still decided
+after the boundary probe and R25 report. The threat model is unchanged:
+apps outside the owner's selection stay behind walls. The workstation
+target also stands: foreground latency under background load, with
+background progress reported.
+Why: In the owner's words: "My goal is to have selected applications
+achieve maximum performance, which may require the use of wall-less as well
+as other research suggestions (e.g. improved memory allocation strategies)."
+Revisit when: The boundary probe and R25 report, or a selected workload
+meets its goals behind walls with conventional mechanisms.
+Refs: 2026-12-03, Two application paths, hardware walls first (refined) ·
+[Option D](research/isolation/application.md#option-d-two-application-paths) ·
+2026-11-30, Target an interactive workstation.
+
+## 2026-12-06 - Speculative leaks between wall-less apps are an accepted weakness
+Kind: Accepted decision (owner)
+Decision: If the wall-less path is built and R25 finds no mitigation whose
+cost the owner accepts, the path is built with a documented weakness.
+Through Spectre-type speculative execution, a wall-less app may read the
+memory of other wall-less apps that share its address space.
+Limits: Confidentiality only. Integrity between wall-less apps still rests
+on the local compiler or checker. The acceptance covers leaks among
+wall-less apps, which the owner selects. It does not cover leaks of the
+kernel's or walled apps' secrets. A design that would place wall-less apps
+in the kernel's address space returns to the owner. R25 still looks for a
+mitigation, and its cost is weighed against the performance goal.
+Why: In the owner's words: "I understand the wall-less mechanism may
+suffer from vulnerabilities of the Spectre type. Unless it can be
+addressed, it should be documented as an accepted weakness."
+Revisit when: R25 reports a mitigation whose cost the owner accepts, or a
+selected app holds secrets that other selected apps must not read.
+Refs: [Limits of language isolation](research/isolation/research.md#limits-of-language-isolation-against-hostile-code) ·
+[Option D](research/isolation/application.md#option-d-two-application-paths) ·
+[Leaks through shared hardware](research/security/application.md#questions-for-the-deep-angles) ·
+2026-12-06, Maximum performance for selected apps is a research priority ·
+2026-12-03, Two application paths, hardware walls first.

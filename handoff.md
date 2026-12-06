@@ -142,169 +142,160 @@ draining an unrelated ring, the reset's reach across rings, and the whole
 payload. The README's build recipe now enforces the 5,000 MB check.
 [Review of item 3](experiments/capability-model/README.md#review-of-item-3-2026-12-06)
 
+On 2026-12-06 items 4 to 6 finished the capability-layer step. A harness,
+`properties.rs`, drives item 3's model with seeded random operation
+sequences. It checks every step against its own record of capabilities,
+memory and the simulated device's work. 4 million steps in two
+configurations found no violation of integrity, authority confinement,
+frame reclamation, address reuse or completion matching. The test caught
+26 of the 28 builds tried that each undo one rule; nine of item 2's
+mutants were not ported. It also caught
+`forged_completion` with only one command outstanding. The two builds it
+missed remove the ring and generation checks. Those guard only against a
+faulty device or a driver that writes the ring, which an honest device
+never produces. Over 1,500 identifiers were reused past the 4-bit
+generation wrap, and none retired the wrong command. The compiler
+enforces none of the 19 rules. In 58 cases a lost write's bytes reached a
+subject without Read to its frame, a confidentiality gap that item 3's
+limits had predicted. The verdict: the model does not yet justify weighing
+selective proof, but it names the target, the region-reset invariant. A
+review the same day made the harness's checks stricter: an address stays
+held until the kernel reads the completion, every step compares the count
+of outstanding commands, each new CID and each new object's base are
+predicted from the record, and coverage requires disjoint regions. No
+violation appeared, and six more mutants were added.
+[Review of items 4 to 6](experiments/capability-model/README.md#review-of-items-4-to-6-2026-12-06)
+[Items 4 to 6](experiments/capability-model/README.md#item-4-random-operation-sequences) ·
+[Verdict](research/isolation/application.md#capability-layer-property-test-r06-i06-i15)
+
+Later on 2026-12-06 the owner made maximum performance for selected apps a
+research priority. It is measured on games and 3D rendering, local AI
+inference, and builds and compiles, and pursued through the wall-less path
+and other mechanisms such as better memory allocation. The decision of
+2026-12-03 still stands: walls come first for every app, and the build
+decision on the wall-less path waits for the boundary probe and R25. The
+candidates below were reordered to match. The owner also accepted
+Spectre-type leaks among wall-less apps as a documented weakness, unless
+R25 finds a mitigation whose cost he accepts. That acceptance does not
+cover the kernel's or walled apps' secrets.
+[Working assumption](decision-log.md#2026-12-06---maximum-performance-for-selected-apps-is-a-research-priority) ·
+[Accepted weakness](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)
+
 ## Next step
 
-**Capability-layer property test with device children (R06, I06, I15).**
-*Confirmed by the owner on 2026-12-04, relayed by the Project orchestration
-session, over the boundary probe in QEMU. The owner starts it in a new
-session.* It implements the owner's
-[decision on kernel-core assurance](decision-log.md#2026-12-03---assure-the-kernel-core-with-safe-rust-and-tests-before-proof).
+**Boot a probe and measure isolation boundaries (R05, R06).** *Proposed
+on 2026-12-06 by the session that finished the capability-layer step. The
+owner confirms it or picks another candidate. Starting a VM needs the
+Project orchestration session's go.*
 
-Question: do seL4-style integrity and authority confinement hold in a small
-Rust model of capability derivation, revocation, untyped memory and device
-mappings? Do the containment rules hold too, under random operation
-sequences rather than five chosen scenarios?
+Question: on the workstation's Ryzen 7 5800X3D, what does each of these
+cost? A call into another component in the same address space, a system
+call round trip, an address-space switch with and without PCID, and a
+message between two cores through shared memory. Which of them can be
+crossed on every request, and which only once per batch? And what does
+one capability lookup and rights check add to the same system call?
 
-*Status: item 1 below was done on 2026-12-04
-([results](experiments/capability-model/README.md#item-1-closing-the-containment-gaps))
-and revised after the review of 2026-12-05
-([review](experiments/capability-model/README.md#review-of-2026-12-05)).
-Item 2 was done on 2026-12-05
-([results](experiments/capability-model/README.md#item-2-the-capability-model))
-and revised after the owner's review that day
-([review](experiments/capability-model/README.md#review-of-item-2-2026-12-05)).
-Item 3 was done later that day, on the owner's word
-([results](experiments/capability-model/README.md#item-3-devices-in-the-capability-model)),
-and revised after the owner's review of 2026-12-06
-([review](experiments/capability-model/README.md#review-of-item-3-2026-12-06)).
-Item 4 follows only on the owner's word. It builds on `experiments/capability-model/devices.rs`;
-`capabilities.rs` and `containment.rs` stay as recorded.*
+### Why this step (evaluation of 2026-12-06)
+
+On 2026-12-06 the owner made maximum performance for selected apps a
+research priority. The kinds of app are games and 3D rendering, local AI
+inference, and builds and compiles. The means include the wall-less path
+and better memory allocation
+([working assumption](decision-log.md#2026-12-06---maximum-performance-for-selected-apps-is-a-research-priority)).
+That makes the probe more urgent, not less: it measures what crossing a
+wall costs, which is what the wall-less path would save, and with R25 it
+decides whether to build that path.
+
+Three candidates were compared before the owner set that priority:
+
+1. **The boundary probe.** The owner's
+   [decision on two application paths](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
+   waits for it. It replaces three baselines that the isolation research
+   could only quote: RedLeaf's 2014 Haswell, Asterinas's PCID-disabled
+   single-core VM and Singularity's 2006 Athlon
+   ([baselines](research/isolation/research.md#comparison-of-the-rust-systems)).
+   With one paired measurement it also tells what a capability check
+   costs per request. The property test showed that the compiler
+   enforces none of the 19 rules, so each is a run-time check. That says
+   nothing about how many instructions an optimizer leaves on a given
+   call path. Only a measurement of that path shows the cost.
+2. **Device capabilities under Linux (I15).** This step is cheap and
+   needs only the owner's time to boot a live system. It settles the
+   FLR, ATS and IOMMU-group rows of the
+   [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08),
+   but those rows decide only which devices can be recovered. They do not
+   affect the two-paths decision. It can run beside the probe.
+3. **Capability-layer follow-ups.** These close the lost-payload gap, add
+   a faulty-device mode so that the random test covers the ring and
+   generation checks, and split `properties_harness.rs`. Each is small,
+   but none answers a new question.
+
+Recommendation: the boundary probe, with the Linux observation alongside
+if the owner has time.
 
 ### What is settled
 
-- **Owner decisions that bind the step.** The kernel core is safe Rust
-  around a small audited `unsafe` core. Randomized grant/revoke tests check
-  integrity and authority confinement as properties, not as theorems. The
-  decision chooses no proof tool and leaves DMA to IOMMU ownership. The
-  [threat model](decision-log.md#2026-11-30---threat-model-hostile-applications-faulty-drivers)
-  covers hostile applications and faulty drivers and trusts device
-  firmware.
-- **seL4 semantics to model** (findings, not decisions). `Mint` silently
-  downgrades rights above the source's, and a badge cannot change once set.
-  `Revoke` deletes every derived child. An untyped region allocates at a
-  watermark while children exist, and resets and zeroes only when none
-  remain. Authority confinement assumes a well-formed policy, with no Grant
-  between separate labels.
-- **Containment rules to fold in** (results of 2026-12-04, as bounded by
-  the owner's review the same day). Only an IOMMU invalidation releases a
-  frame: clear the entry, invalidate, then wait for `COMPLETION_WAIT`, with
-  ATS off (AMD §2.4.1). Completions and resets govern only the reuse of
-  keys, queues and I/O addresses. A completion must match its reported key,
-  the generation bits in its CID and the current epoch of its completion
-  ring. A key is reusable only once no older completion carrying it can
-  arrive. A deleted submission queue's keys become reusable only once its
-  completion ring is drained or replaced. An I/O address that an outstanding
-  command names stays quarantined. Private fields stop a client from
-  freeing a buffer or building a handle. They do not stop it from
-  presenting a handle that another runtime issued. The open risk is a
-  failed driver that reports an unfinished command as complete
-  (`forged_completion`). Trusted code must read completions from a ring the
-  driver cannot write. Otherwise the driver's addresses stay quarantined
-  from submission until trusted reset evidence.
+- **Owner decisions.** Hardware walls first for every application, and the
+  wall-less path waits for this probe and for R25
+  ([decision](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)).
+  Research stays in this repository; if the probe grows into a kernel, it
+  moves to the OS repository.
+- **Lab.** QEMU on Windows can use WHPX only with the Windows Hypervisor
+  Platform feature enabled. QEMU was absent from PATH at the inventory
+  ([lab inventory](environment.md)).
+- **What the capability step leaves for this one.** In the model, every
+  authority and containment rule is a run-time check
+  ([verdict](research/isolation/application.md#capability-layer-property-test-r06-i06-i15)).
+  Their cost per request is part of the boundary cost, and it needs its
+  own paired measurement (step 3 below).
 
 ### What the step should produce
 
-1. *Done on 2026-12-04.* First, close the six gaps the review found in the
-   [containment runtime](experiments/revocation/containment.rs)
-   ([limits](experiments/revocation/README.md#containment-extension-i15-r08)),
-   before anything else is built on it. Work on a copy, so that the
-   revocation experiment's recorded results stay reproducible. Give each gap
-   its own test, and show that the test fails on the unfixed copy before
-   making the fix. *The Project orchestration session set this order on
-   2026-12-04; the owner can overturn it.*
-   - separate submission queues from a completion ring they may share. The
-     ring's epoch changes only when it is drained or replaced, and a
-     controller reset retires every queue;
-   - refuse unknown queue numbers instead of panicking;
-   - bind handles to the runtime that issued them;
-   - end each run with a checked teardown that unmaps before any buffer is
-     freed;
-   - enforce one frame per region, or reserve and quarantine whole ranges;
-   - keep the payload of outstanding writes, so that retry-safe commands
-     can be replayed.
-2. *Done on 2026-12-05, revised after the owner's review that day.* Model
-   capabilities: derive, revoke and retype from untyped memory. Distinguish allocation past the watermark from
-   whole-region reset, as seL4 17.0.0 does.
-3. *Done on 2026-12-05, in
-   [`devices.rs`](experiments/capability-model/README.md#item-3-devices-in-the-capability-model),
-   revised after the owner's review of 2026-12-06.* Fold the
-   [fixed runtime](experiments/capability-model/containment.rs)
-   into [that model](experiments/capability-model/capabilities.rs):
-   device mappings and outstanding commands as children, frame release
-   only after mapping removal, key and I/O address reuse, ring epochs. In
-   the fixed runtime the device posts completions with
-   `post` and only the runtime reads them with `reap`. `delete_queue` and
-   `controller_reset` stand for reset evidence and return the commands they
-   retire, with each write's bytes. Every result names its queue and command
-   identifier. The runtime owns each frame's bytes, and its per-thread trace
-   records unmaps and frees in order. Ring numbers are names.
-4. Generate random operation sequences with a small built-in generator and
-   a printed seed, so that `rustc` alone builds the test, with no crates and
-   no `unsafe`. Include tag reuse past the 16-step generation wrap across
-   two regions. Check integrity, authority confinement, no frame reclaimed
-   while mapped, no I/O address reused while a command names it, and at
-   most one command retired per completion. Check them against an
-   independent record of the work submitted to and actually finished by the
-   simulated device, not against the runtime's own table.
-5. Show that the test can fail. At least one `--cfg` build that breaks a
-   rule, such as a revoke that skips a child or the `forged_completion`
-   path, must make the random test report a violation and its seed. The
-   `forged_completion` variant must fail even with one outstanding command.
-6. Record which invariants the type system enforces, which need runtime
-   checks, and which the random test broke.
+1. Check that QEMU runs with WHPX on the workstation, and record the
+   versions and features in the [lab inventory](environment.md). Ask the
+   orchestration session before starting a VM.
+2. A minimal Rust kernel in QEMU with UEFI boot, serial output, paging
+   and one interrupt. *Proposal:* build it with `rustc` alone for the
+   `x86_64-unknown-uefi` target, so that no cargo build is needed. Cargo
+   would need the orchestration session's go. The probe needs `unsafe`
+   for page tables, the TSC and the interrupt; keep it in one marked
+   place.
+3. The four measurements, with the number of repetitions, medians and
+   tails, the TSC frequency, and PCID on and off. Cross-check the guest
+   timings against native measurements on the same machine. Add a fifth,
+   paired measurement: the same system call with and without a
+   capability lookup and rights check like the model's (index a slot,
+   compare the object kind, mask the rights), alternated within one run.
+   Report the difference per request and set it against a request rate
+   and a per-request budget for a named workload, agreed with the owner
+   before the run.
+4. `experiments/boundary-probe/` with the source and a README giving the
+   question, backlog IDs, hardware, software, command, dated results and
+   limits.
+5. Verdict: which boundaries are cheap enough to cross on every request,
+   and which only once per batch, and whether a capability check fits
+   the per-request budget. Without the paired measurement, limit the
+   verdict to the measured boundary costs. Add it to the
+   [isolation candidates](research/isolation/application.md), and link
+   it from the R05 and R06 backlog rows. Ask the owner whether it changes
+   the two-paths decision; do not add a decision-log entry unless the
+   owner accepts one.
 
-The owner set no threshold. Choose the number of sequences, their length
-and the seeds before the run, and record them.
-
-Deliverables:
-
-- `experiments/capability-model/` (proposed name) with the source and a
-  README giving the question, backlog IDs, hardware, software, command,
-  dated results and limits.
-- A verdict section in the
-  [isolation candidates](research/isolation/application.md) that answers the
-  capability-layer entry under
-  [open questions](research/isolation/application.md#open-questions-for-the-next-steps).
-- Result links in the R06, I06 and I15 backlog rows, a synthesis update only
-  if the verdict changes it, and a refreshed handoff as described in
-  [passing the work on](#passing-the-work-on). No decision-log entry unless
-  the owner accepts a new commitment.
-
-Verdict: state which invariants the type system enforces, which need runtime
-checks or tests, and whether the model justifies weighing selective proof.
+The owner set no threshold for "cheap enough". Ask for one before the
+run, or state the one used and why.
 
 ### Reading order
 
 1. This section and [where things stand](#where-things-stand).
-2. The decision-log entries on
-   [kernel-core assurance](decision-log.md#2026-12-03---assure-the-kernel-core-with-safe-rust-and-tests-before-proof)
-   and the
-   [threat model](decision-log.md#2026-11-30---threat-model-hostile-applications-faulty-drivers).
-3. [What the seL4 proofs establish](research/isolation/sel4.md#what-the-proofs-establish)
-   and [seL4 capabilities](research/isolation/sel4.md#capabilities-delegation-revocation-and-reuse).
-4. [What R05, R06 and R09 change](research/isolation/application.md#what-r05-r06-and-r09-change)
-   and the
-   [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
-5. The [item 3 results](experiments/capability-model/README.md#item-3-devices-in-the-capability-model)
-   with its [review](experiments/capability-model/README.md#review-of-item-3-2026-12-06),
-   and `experiments/capability-model/devices.rs` with the files it
-   includes: `devices_caps.rs` (the model), `devices_rules.rs` (item 2's
-   tests) and `devices_device_rules.rs` (the device tests), 1,591 lines
-   before the move-only split of 2026-12-06. Item 4 builds on those
-   files. Then the
-   [item 2 results](experiments/capability-model/README.md#item-2-the-capability-model)
-   with its [review](experiments/capability-model/README.md#review-of-item-2-2026-12-05),
-   and `experiments/capability-model/capabilities.rs` (822 lines, 291 of
-   them tests). Then the
-   [item 1 results](experiments/capability-model/README.md#item-1-closing-the-containment-gaps)
-   and the fixed `experiments/capability-model/containment.rs` (790 lines,
-   192 of them tests). The
-   [containment extension](experiments/revocation/README.md#containment-extension-i15-r08)
-   explains the rules it inherits. `model.rs` there is the earlier
-   single-owner model.
-6. Only when a device rule needs its source: the
-   [device recovery findings](research/isolation/device-recovery.md) and the
-   AMD specification below.
+2. The decision-log entry on
+   [two application paths](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first).
+3. The [comparison of the Rust systems](research/isolation/research.md#comparison-of-the-rust-systems)
+   and each system's "Evaluation, hardware and baselines" section in the
+   same note, and seL4's IPC figures in
+   [seL4 capabilities](research/isolation/sel4.md#capabilities-delegation-revocation-and-reuse).
+4. [Candidate isolation layers](research/isolation/application.md#candidate-isolation-layers)
+   and the [property-test verdict](research/isolation/application.md#capability-layer-property-test-r06-i06-i15).
+5. The [lab inventory](environment.md).
 
 ### Host rules
 
@@ -312,10 +303,14 @@ The owner runs this repository's sessions on a shared host with little free
 memory, coordinated by the Project orchestration session.
 
 - **Builds.** Single-file `rustc` builds only, never cargo, one at a time.
-  Each build must refuse to start below 5,000 MB of free memory. Since
-  2026-12-05 they need no "want compiler" handshake. Heavier work needs
-  that session's go. Other worktrees compile on the same host, so free
-  memory often dips below the limit; wait for it to recover.
+  Each build must refuse to start below 5,000 MB of free memory. On
+  2026-12-06 the owner ruled that these builds may run at any time, even
+  while another lane has a Codex round or a compile running. As relayed
+  by the orchestration session, his words were: "my-os-research only builds small minor
+  applications. These should be allowed any time." In that session's
+  reading, the rule covers only those builds. Cargo, a VM or a Codex
+  round still need that session's go. When free memory dips below the
+  limit, wait for it to recover.
 - **AMD IOMMU specification.** The owner's copy of rev. 3.05 is at
   `%USERPROFILE%\Downloads\48882-3.05.pdf`, because AMD's site refuses
   automated downloads. The owner permitted reading that one file in place.
@@ -329,46 +324,25 @@ memory, coordinated by the Project orchestration session.
 
 ## Candidates for later steps
 
-Ordered by the 2026-12-04 evaluation. Each evaluation may reorder,
+Reordered on 2026-12-06, after the owner made maximum performance for
+selected apps a research priority
+([working assumption](decision-log.md#2026-12-06---maximum-performance-for-selected-apps-is-a-research-priority)).
+The work that gates the wall-less path comes first. Next comes work on
+the three measured kinds of app: builds (cache and memory, then core
+use, which serves all three), games (GPU placement) and local inference. Each evaluation may reorder,
 merge or drop them. Experiment candidates end with a proposed verdict. Before
 the run, the owner confirms it and sets any threshold, as in the
 [local-inference conditions](research/local-inference/application.md#three-conclusions-to-reach).
 
-- **Boot a probe and measure isolation boundaries (R05, R06).** Boot a
-  minimal Rust kernel in QEMU on the workstation with UEFI, serial output,
-  paging and one interrupt. First check that QEMU runs with the Windows
-  Hypervisor Platform, as the [lab inventory](environment.md) requires.
-  Measure a call into another component in the same address space, a system
-  call round trip, an address-space switch with and without PCID, and a
-  message between two cores through shared memory—replacing RedLeaf's 2014
-  Haswell, Asterinas's PCID-disabled single-core VM and Singularity's 2006
-  Athlon baselines with local Ryzen 7 5800X3D numbers. Cross-check guest
-  timings against native measurements. Keep the probe small and move it to
-  the OS repository if it grows into a kernel. Verdict: state which boundaries are cheap enough to
-  cross on every request and which only per batch. The result also feeds
-  the owner's
-  [decision on a wall-less application path](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first).
-- **Observe device capabilities under Linux (I15).** The owner boots a
-  Linux live system on the workstation, without installing it, and records
-  `lspci -vvv` and `/sys/kernel/iommu_groups`. Verdict: state which devices
-  offer FLR and ATS. Also state whether the I225-V must share an ownership
-  unit with the chipset's USB and SATA controllers. The result settles the
-  open capability rows of the
-  [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
-- **Security against hostile applications (R25–R32, I17–I19).** Verify the
-  leads and write `research/security/research.md`. Go deep only on the five
-  angles inside the threat model, and frame the threat-model question for the
-  synthesis.
+- **Security against hostile applications (R25–R32, I17–I19).** Start
+  with R25, which together with the boundary probe decides the wall-less
+  path: can wall-less apps keep secrets from each other, and at what cost?
+  Without an affordable mitigation, R25 documents that leak exactly, as an
+  [accepted weakness](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness).
+  Verify the leads and write `research/security/research.md`. Go deep only
+  on the five angles inside the threat model, and frame the threat-model
+  question for the synthesis.
   [Scope, questions and leads](research/security/application.md)
-- **Barrelfish (R03).** Start with the original multikernel paper linked in
-  the seed. Identify an operation the authors measured, the shared-state
-  baseline, and the topology on which the result depended. Capture the
-  evidence and limits in `research/barrelfish/research.md`. In
-  `application.md` frame one question about coordinating resource allocation
-  on the project's PC. Record the core-complex and cache topology of each
-  machine first, since the result depended on topology.
-  [Barrelfish lead](research-backlog.md#research-leads) ·
-  [Existing allocator question](research/exokernel/application.md#open-questions)
 - **Extend the cache replay (R01, I01).** Give the manager the option to
   bypass admission on the existing one-pass bit. Compare identical actions
   before adding hints. Test releasing a one-pass page after a hit separately
@@ -392,6 +366,20 @@ the run, the owner confirms it and sets any threshold, as in the
   threshold while its miss count stays the same, memory budgets alone do not
   isolate clients and device arbitration joins the comparison.
   [Competing-reader measurements](research/exokernel/research.md#related-research-on-caching-and-reclamation)
+- **Core use on the desktop (R13–R18, I21).** Added on 2026-12-06 at the
+  owner's request, beside the cache and memory work: on the 5800X3D all
+  eight cores share one L3 cache, so core placement and cache contention
+  cannot be studied apart. First search the Internet for research ideas
+  and verify the leads, starting from the six seed entries, and write
+  `research/core-use/research.md`. Then propose the first experiment: a
+  selected foreground app beside a parallel build, with default
+  scheduling, lower background priority, reserved cores with and without
+  sibling threads, and an added L3-thrashing neighbour. Verdict: reserved
+  cores that hold the foreground tail within the owner's threshold make
+  core reservation a candidate mechanism. A tail that degrades on reserved
+  cores once the L3 neighbour runs makes cache and bandwidth control a
+  precondition.
+  [Scope, questions and leads](research/core-use/application.md)
 - **GPU placement experiment (I02, R23, R24).** Follow the
   [placement experiment](research/gpu/application.md#first-experiment) on the
   stock Windows driver. Build the renderer harness so that the local-inference
@@ -408,6 +396,40 @@ the run, the owner confirms it and sets any threshold, as in the
   proposed experiment waits for the GPU placement renderer harness.
   [Scope, conditions and leads](research/local-inference/application.md)
 
+- **Barrelfish (R03).** Start with the original multikernel paper linked in
+  the seed. Identify an operation the authors measured, the shared-state
+  baseline, and the topology on which the result depended. Capture the
+  evidence and limits in `research/barrelfish/research.md`. In
+  `application.md` frame one question about coordinating resource allocation
+  on the project's PC. Record the core-complex and cache topology of each
+  machine first, since the result depended on topology.
+  [Barrelfish lead](research-backlog.md#research-leads) ·
+  [Existing allocator question](research/exokernel/application.md#open-questions)
+- **Observe device capabilities under Linux (I15).** The owner boots a
+  Linux live system on the workstation, without installing it, and records
+  `lspci -vvv` and `/sys/kernel/iommu_groups`. Verdict: state which devices
+  offer FLR and ATS. Also state whether the I225-V must share an ownership
+  unit with the chipset's USB and SATA controllers. The result settles the
+  open capability rows of the
+  [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
+- **Capability-layer follow-ups (R06, I06, I15).** Three small items from
+  the 2026-12-06 verdict. First, return a lost write's bytes only to its
+  submitter, or only to a subject with Read on the frame, and show that
+  the random test's count of such writes drops to zero. Second, add a
+  faulty-device mode in which the device may post late, duplicate or
+  misdirected completions, so that `break_wrong_ring` and
+  `break_generation` fail the random test. Third, split
+  `properties_harness.rs` (1,579 lines) move-only, after the owner
+  commits item 4. Verdict: state whether the payload rule closes the gap
+  without breaking replay. For the faulty-device mode, report the
+  generation widths and the lateness the run exercised, counted as the
+  number of times a tag was reused before a late entry arrived. A g-bit
+  generation rejects such an entry only while that number is between 1
+  and 2^g − 1; every finite width repeats. A necessary width therefore
+  follows only from a stated bound on that number and the assumption that
+  enforces it, such as the drain rule or a device timeout. Without one,
+  report only the widths and bounds tested.
+  [Verdict](research/isolation/application.md#capability-layer-property-test-r06-i06-i15)
 ## Parked
 
 - **SSD segment-cleaning replay (R20–R22, I16).** Designed and

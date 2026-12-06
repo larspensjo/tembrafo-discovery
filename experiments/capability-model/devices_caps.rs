@@ -410,23 +410,55 @@ impl Space {
         }
         let bits = kind.bits();
         let reset = !self.has_children(cap.id);
+        #[cfg(not(break_watermark))]
         let free = if reset { 0 } else { cap.watermark };
+        // Mutant break_watermark (item 2's rule 5, re-added for item 5):
+        // reuse the lowest freed space, unzeroed.
+        #[cfg(break_watermark)]
+        let free = if reset { 0 } else { self.lowest_gap(&cap, bits) };
         if bits > region_bits || (1usize << region_bits) - free < 1 << bits {
             return Err(Refused::NotEnoughMemory);
         }
         let slot = self.free_slot(s)?;
         if reset {
-            let at = cap.object.base - ROOT_BASE;
-            self.memory[at..at + cap.watermark].fill(0);
+            // Mutant break_reset_zero (item 2's rule 6, re-added for
+            // item 5): reset without zeroing.
+            if !cfg!(break_reset_zero) {
+                let at = cap.object.base - ROOT_BASE;
+                self.memory[at..at + cap.watermark].fill(0);
+            }
             note(Event::Reset { base: cap.object.base, len: cap.watermark });
         }
-        let start = align_up(cap.object.base + free, bits);
+        // Mutant break_align (item 2's rule 10, re-added for the review
+        // of items 4 to 6): allocate at the watermark, unaligned.
+        let start = if cfg!(break_align) { cap.object.base + free } else { align_up(cap.object.base + free, bits) };
         let watermark = start + (1 << bits) - cap.object.base;
+        #[cfg(break_watermark)]
+        let watermark = if reset { watermark } else { watermark.max(cap.watermark) };
         self.cap_mut(s, untyped)?.watermark = watermark;
         let object = self.object(kind, start);
         let id = self.id();
         self.cspaces[s][slot] = Some(Cap { id, parent: Some(cap.id), object, rights: Rights::ALL, badge: 0, watermark: 0, mapped: None });
         Ok(slot)
+    }
+
+    /// For mutant break_watermark: the lowest offset in the region, at
+    /// the object's alignment, that no live object inside it overlaps.
+    #[cfg(break_watermark)]
+    fn lowest_gap(&self, untyped: &Cap, bits: u32) -> usize {
+        let (base, size) = (untyped.object.base, 1usize << untyped.object.kind.bits());
+        if bits > untyped.object.kind.bits() {
+            return size;
+        }
+        let live: Vec<(usize, usize)> = self
+            .caps()
+            .map(|c| (c.object.base, c.object.base + (1usize << c.object.kind.bits())))
+            .filter(|&(lo, hi)| !(lo <= base && base + size <= hi))
+            .collect();
+        (0..size >> bits)
+            .map(|i| i << bits)
+            .find(|&off| live.iter().all(|&(lo, hi)| hi <= base + off || base + off + (1 << bits) <= lo))
+            .unwrap_or(size)
     }
 
     /// Copy (no badge) or mint (a badge) a capability into the subject's
@@ -447,9 +479,16 @@ impl Space {
         match source.object.kind {
             // An untyped capability has no rights to mask, and one with
             // children cannot be copied (objecttype.c, deriveCap).
+            // Mutants break_revoke_first, copy it anyway, and
+            // break_copy_watermark, the copy starts at the region's start
+            // (item 2's rules 7 and 8, re-added for the review of items 4
+            // to 6).
             Kind::Untyped { .. } => {
-                if self.has_children(source.id) {
+                if self.has_children(source.id) && !cfg!(break_revoke_first) {
                     return Err(Refused::RevokeFirst);
+                }
+                if cfg!(break_copy_watermark) {
+                    cap.watermark = 0;
                 }
             }
             // Requested rights above the source's are silently dropped
@@ -458,7 +497,9 @@ impl Space {
             // kernel-only and can neither read nor write (x86 vspace.c,
             // maskVMRights).
             _ => {
-                let mut kept = source.rights & rights;
+                // Mutant break_rights (item 2's rule 1, re-added for item
+                // 5): keep the requested rights.
+                let mut kept = if cfg!(break_rights) { rights } else { source.rights & rights };
                 if source.object.kind == Kind::Frame && !kept.contains(Rights::READ) {
                     kept = Rights(kept.0 & !Rights::WRITE.0);
                 }
@@ -478,8 +519,12 @@ impl Space {
         // The source of an untyped copy is marked full, so that it cannot
         // allocate in the region that the copy now allocates from
         // (cnode.c, setUntypedCapAsFull). The copy keeps the watermark.
+        // Mutant break_untyped_full (item 2's rule 8, re-added for the
+        // review of items 4 to 6): leave the source's watermark alone.
         if let Kind::Untyped { bits } = source.object.kind {
-            self.cap_mut(s, src)?.watermark = 1 << bits;
+            if !cfg!(break_untyped_full) {
+                self.cap_mut(s, src)?.watermark = 1 << bits;
+            }
         }
         // Rule 12: a copy of a mapping capability is an unmapped frame
         // capability (x86-64 objecttype.c, Mode_deriveCap).
@@ -509,7 +554,9 @@ impl Space {
         }
         let endpoint = ep.object.id;
         let cspace = self.cspaces.get(to).ok_or(Refused::NoSlot)?;
-        if !cspace.iter().flatten().any(|cap| cap.object.id == endpoint && cap.rights.contains(Rights::READ)) {
+        // Mutant break_receiver (item 2's rule 9, re-added for item 5):
+        // deliver to anyone.
+        if !cspace.iter().flatten().any(|cap| cap.object.id == endpoint && cap.rights.contains(Rights::READ)) && !cfg!(break_receiver) {
             return Err(Refused::NotReceiver);
         }
         self.cap(s, src)?;
@@ -528,7 +575,9 @@ impl Space {
         self.cspaces[s][slot] = None;
         for child in self.cspaces.iter_mut().flatten().flatten() {
             if child.parent == Some(cap.id) {
-                child.parent = cap.parent;
+                // Mutant break_reparent (item 2's rule 4, re-added for
+                // item 5): the children leave the tree.
+                child.parent = if cfg!(break_reparent) { None } else { cap.parent };
             }
         }
         self.remove_mapping(&cap);
@@ -541,6 +590,23 @@ impl Space {
     /// its mapping.
     pub fn revoke(&mut self, s: usize, slot: usize) -> Result<(), Refused> {
         let id = self.cap(s, slot)?.id;
+        // Mutant break_revoke (item 2's rule 3, re-added for item 5):
+        // delete only the direct children, whose own children then move
+        // up under the revoked capability.
+        if cfg!(break_revoke) {
+            let mut children = Vec::new();
+            for (holder, cspace) in self.cspaces.iter().enumerate() {
+                for (at, cap) in cspace.iter().enumerate() {
+                    if cap.as_ref().map_or(false, |cap| cap.parent == Some(id)) {
+                        children.push((holder, at));
+                    }
+                }
+            }
+            for (holder, at) in children {
+                self.delete(holder, at)?;
+            }
+            return Ok(());
+        }
         let mut doomed = vec![id];
         loop {
             let more: Vec<u64> = self
@@ -717,6 +783,17 @@ impl Space {
         let device = self.devices.get_mut(d).ok_or(Refused::UnknownDevice)?;
         let ring = device.ring(ring)?;
         device.rings[ring].entries.push_back((queue, cid));
+        // Mutant break_quarantine_posted (rule 16, added for the review
+        // of items 4 to 6): an unmapped address is released when a
+        // completion is posted, before the kernel has read it.
+        if cfg!(break_quarantine_posted) {
+            let iova = device.queues.get(queue).and_then(|q| q.tags.get((cid & TAG_MASK) as usize)).and_then(|t| t.1.as_ref()).map(|c| c.iova);
+            if let Some(iova) = iova {
+                if !self.is_mapped(d, iova) && !self.devices[d].free_iovas.contains(&iova) {
+                    self.devices[d].free_iovas.push(iova);
+                }
+            }
+        }
         Ok(())
     }
 
@@ -752,6 +829,14 @@ impl Space {
         }
         let command = entry.1.take().ok_or(Refused::UnknownCommand)?;
         entry.0 = (entry.0 + 1) & 0xf;
+        // Mutant break_reap_extra (rule 17, added for the review of items
+        // 4 to 6): the completion also silently discards the queue's next
+        // outstanding command, and that command's address is released.
+        if cfg!(break_reap_extra) {
+            if let Some(extra) = q.tags.iter_mut().find_map(|t| t.1.take()) {
+                self.release_if_unused(d, extra.iova);
+            }
+        }
         // Mutant break_quarantine_last: a retiring command releases its
         // unmapped address even while another command still names it.
         if cfg!(break_quarantine_last) && !self.is_mapped(d, command.iova) {
@@ -848,6 +933,13 @@ impl Space {
         held.sort();
         held.dedup();
         Ok(held)
+    }
+
+    /// The root region's physical memory, for the oracle of the property
+    /// test in properties.rs. It is not an operation of the model.
+    #[allow(dead_code)]
+    pub fn physical(&self) -> &[u8] {
+        &self.memory
     }
 
     /// What the IOMMU does with a device access: translate the I/O

@@ -4,10 +4,18 @@
 
 The [decision log](decision-log.md) records settled commitments. So far these
 are the owner's working assumptions about workload, threat model, compatibility
-scope and non-goals, and two accepted decisions. The kernel core relies on safe
+scope and non-goals, and three accepted decisions. The kernel core relies on safe
 Rust and tested permission rules, with proof decided later. Every application
 can run behind hardware walls first, and a locally compiled, wall-less path
-for selected apps is decided later. All other design
+for selected apps is decided later. Since 2026-12-06, maximum performance
+for the owner's selected apps is a research priority. It is measured on
+games and 3D rendering, local AI inference, and builds, and pursued
+through the wall-less path and other mechanisms such as memory allocation
+([working assumption](decision-log.md#2026-12-06---maximum-performance-for-selected-apps-is-a-research-priority)).
+Unless R25 finds a mitigation whose cost the owner accepts, speculative
+leaks among wall-less apps are an accepted weakness
+([decision](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)).
+All other design
 recommendations below, including their research priorities, have **proposed**
 status. This note holds the evidence and the comparisons, and the log links to
 them.
@@ -24,8 +32,10 @@ them.
 | Where should policy execute? | R01, R15, R18. Compare a library, service and kernel under equal budgets and stalled clients. |
 | Should the threat model widen to malicious devices, firmware or the build chain? | R27, R32, I15. Weigh DMA and supply-chain attacks against keeping a host OS in the trusted base. [Security note](research/security/application.md#should-the-threat-model-widen) |
 
-Prioritize isolation and device ownership because both constrain hardware
-sharing. Move a choice into specification when evidence supports it or the
+Prioritize work toward maximum performance for selected apps, as the owner
+set on 2026-12-06. Within it, the boundary probe and R25 come first,
+because together they decide the wall-less path. Isolation and device
+ownership stay high because both constrain hardware sharing. Move a choice into specification when evidence supports it or the
 owner records a working assumption and a test for revisiting it.
 [Research backlog](research-backlog.md)
 
@@ -189,6 +199,10 @@ Singularity, seL4 and CHERI test each of them
   authority-confinement properties against the capability layer before
   weighing selective proof
   ([accepted](decision-log.md#2026-12-03---assure-the-kernel-core-with-safe-rust-and-tests-before-proof)).
+  A model bore this out on 2026-12-06. The compiler enforced none of its
+  19 authority and containment rules. Random operation sequences found no
+  violation and caught 26 of the 28 rule mutants tried
+  ([verdict](research/isolation/application.md#capability-layer-property-test-r06-i06-i15)).
 - **Hostile applications.** Hardware address spaces remain the leading
   candidate on threat-model grounds—untrusted binaries, unsafe or foreign
   code, and denial of service inside the kernel address space. Singularity

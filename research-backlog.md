@@ -1,7 +1,7 @@
 # Research backlog
 
 The [original research seed](sources/OS-Research-Seed.md) preserves the discussion
-that produced R01–R19 and I01–I15. Later sessions added R20–R37 and I16–I20.
+that produced R01–R19 and I01–I15. Later sessions added R20–R37 and I16–I21.
 R identifiers refer to systems to study and I identifiers refer to project
 ideas to test. Links to topic notes and experiments show where work has begun.
 Use the [handoff](handoff.md) to choose the next session.
@@ -15,19 +15,19 @@ Use the [handoff](handoff.md) to choose the next session.
 | R03 | Barrelfish | For which operations and machine topologies does coordinating per-core state by message passing pay off? | [Seed §3][architectures] and [allocator question](research/exokernel/application.md#open-questions) |
 | R04 | MirageOS | What does linking OS services into each application gain, and what does it cost when services are shared or updated? | [Seed §3][architectures] |
 | R05 | Singularity | Which isolation guarantees depend on language restrictions and communication contracts? | [Singularity findings](research/isolation/singularity.md) and [isolation candidates](research/isolation/application.md#what-r05-r06-and-r09-change) |
-| R06 | seL4 | Which authority guarantees does the verification establish, and which assumptions does it leave to hardware and surrounding software? | [seL4 findings](research/isolation/sel4.md) and [isolation candidates](research/isolation/application.md#what-r05-r06-and-r09-change) |
+| R06 | seL4 | Which authority guarantees does the verification establish, and which assumptions does it leave to hardware and surrounding software? | [seL4 findings](research/isolation/sel4.md), [isolation candidates](research/isolation/application.md#what-r05-r06-and-r09-change), [capability model](experiments/capability-model/README.md) and [property-test verdict](research/isolation/application.md#capability-layer-property-test-r06-i06-i15) |
 | R07 | Theseus | What state and outstanding references must a component account for before it can be replaced? | [Theseus findings](research/isolation/research.md#theseus-r07) and [isolation candidates](research/isolation/application.md) |
 | R08 | RedLeaf | What can be recovered after a driver fails with requests still in flight? | [RedLeaf findings](research/isolation/research.md#redleaf-r08), [revocation bearing](research/isolation/application.md#bearing-on-the-revocation-model), [revocation model](experiments/revocation/README.md) and [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08) |
 | R09 | CHERI | Which bounds and permission guarantees depend on hardware capabilities, and what does revocation require? | [CHERI and memory-tagging findings](research/isolation/cheri.md) and [isolation candidates](research/isolation/application.md#what-r05-r06-and-r09-change) |
 | R10 | Asterinas | Which hardware invariants can a small unsafe framework enforce for kernel services written in safe Rust? | [Asterinas findings](research/isolation/research.md#asterinas-r10), [Linux Rust CVEs](research/isolation/research.md#rust-cves-in-linux) and [isolation candidates](research/isolation/application.md) |
 | R11 | Twizzler | Which benefits of persistent object references survive when storage is ordinary RAM backed by an SSD? | [Seed §5][hardware] |
 | R12 | LegoOS | At what interconnect costs does pooling disaggregated resources help, and which lessons transfer to one PC? | [Seed §5][hardware] |
-| R13 | Shenango | When does dynamic core allocation improve burst latency enough to justify moving work? | [Seed §6][scheduling] |
-| R14 | Caladan | Which measurements distinguish contention from a workload change quickly enough for a scheduler to act? | [Seed §6][scheduling] |
-| R15 | ghOSt | What preserves fairness and progress when a userspace scheduler stalls? | [Seed §6][scheduling] |
-| R16 | Demikernel | What buffer ownership, completion, and cancellation semantics can different I/O backends support efficiently? | [Seed §6][scheduling] |
-| R17 | Junction | Which Linux semantics account for most of the cost of running existing applications? | [Seed §6][scheduling] |
-| R18 | Linux sched_ext | How do scheduling constraints and fallback affect the policies a developer can safely try? | [Seed §6][scheduling] |
+| R13 | Shenango | When does dynamic core allocation improve burst latency enough to justify moving work? | [Seed §6][scheduling] · [Core-use angle](research/core-use/application.md) |
+| R14 | Caladan | Which measurements distinguish contention from a workload change quickly enough for a scheduler to act? | [Seed §6][scheduling] · [Core-use angle](research/core-use/application.md) |
+| R15 | ghOSt | What preserves fairness and progress when a userspace scheduler stalls? | [Seed §6][scheduling] · [Core-use angle](research/core-use/application.md) |
+| R16 | Demikernel | What buffer ownership, completion, and cancellation semantics can different I/O backends support efficiently? | [Seed §6][scheduling] · [Core-use angle](research/core-use/application.md) |
+| R17 | Junction | Which Linux semantics account for most of the cost of running existing applications? | [Seed §6][scheduling] · [Core-use angle](research/core-use/application.md) |
+| R18 | Linux sched_ext | How do scheduling constraints and fallback affect the policies a developer can safely try? | [Seed §6][scheduling] · [Core-use angle](research/core-use/application.md) |
 | R19 | Flux | Which Linux semantics can a libOS retain while reducing runtime overhead? | [Seed §6][scheduling] and [SOSP 2026 paper](https://doi.org/10.1145/3830418.3843881) |
 | R20 | F2FS | When does grouping writes by lifetime reduce the cost of cleaning on a block SSD? | [SSD file-system findings](research/ssd-storage/research.md) |
 | R21 | NVMe Flexible Data Placement and Zoned Namespaces | How much does it help to communicate placement to the SSD, and what changes when the host must reclaim whole zones? | [FDP and ZNS comparisons](research/ssd-storage/research.md) |
@@ -63,7 +63,7 @@ original proposals for I01–I15. [Seed §7](sources/OS-Research-Seed.md#7-candi
 | I03 | Asynchronous-first OS | What ordering, cancellation, and backpressure guarantees do shared command queues need? |
 | I04 | Zero-copy communication | When does transferring buffer ownership save enough copying to justify coordinating lifetimes and DMA? [Queue and buffer candidates](research/exokernel/application.md#candidates-for-modern-evaluation) |
 | I05 | Persistent objects | How would references, permissions, and schemas survive a crash or an upgrade? |
-| I06 | Capability-based security | How can a client delegate limited authority, and how can the system revoke it? |
+| I06 | Capability-based security | How can a client delegate limited authority, and how can the system revoke it? [Capability model](experiments/capability-model/README.md) and [property-test verdict](research/isolation/application.md#capability-layer-property-test-r06-i06-i15) |
 | I07 | Hot-swappable components | What must happen to live state and outstanding requests during replacement? |
 | I08 | Transactional OS state | What can rollback promise once a device or a peer has observed an operation? |
 | I09 | Hardware-aware compilation | Can hardware specialization preserve portability, reproducible builds, and safe upgrades? |
@@ -72,12 +72,13 @@ original proposals for I01–I15. [Seed §7](sources/OS-Research-Seed.md#7-candi
 | I12 | Compatibility as a library | Which semantics must be shared across clients to support existing software? [Library compatibility candidate](research/exokernel/application.md#candidates-for-modern-evaluation) |
 | I13 | Application-declared reclaimability | Can advance declarations avoid a reclaim callback? Once eligibility is known, do regeneration-cost estimates reduce stalls? [Owner's original proposal](sources/OS-Research-Seed.md#8-expanded-original-idea-application-declared-reclaimable-memory-i13), [current candidate](research/exokernel/application.md#reclaimable-memory-and-regeneration-cost) and [revocation model](experiments/revocation/README.md) |
 | I14 | AI-assisted specialization | How does assistance change the effort to implement, verify, and maintain a specialized policy? [Existing hypothesis](research/exokernel/application.md#levels-of-resource-control) |
-| I15 | Driver portability and reuse | Which approaches to driver reuse cover the target PC's devices, and at what isolation and maintenance cost? [GeForce and Vulkan candidates](research/gpu/application.md#reusing-a-vulkan-implementation), [one Vulkan dispatch](experiments/vulkan-dispatch/README.md), [device recovery evidence](research/isolation/device-recovery.md) and [native ownership against a driver VM](research/isolation/application.md#native-ownership-against-a-driver-vm) |
+| I15 | Driver portability and reuse | Which approaches to driver reuse cover the target PC's devices, and at what isolation and maintenance cost? [GeForce and Vulkan candidates](research/gpu/application.md#reusing-a-vulkan-implementation), [one Vulkan dispatch](experiments/vulkan-dispatch/README.md), [device recovery evidence](research/isolation/device-recovery.md), [native ownership against a driver VM](research/isolation/application.md#native-ownership-against-a-driver-vm) and [device rules under random sequences](research/isolation/application.md#capability-layer-property-test-r06-i06-i15) |
 | I16 | Lifetime-aware SSD placement | Can an application's knowledge of which writes will expire together improve on placement inferred from update history? [Candidate and first experiment](research/ssd-storage/application.md#first-experiment) |
 | I17 | Hints that cross budgets | Which application hints influence decisions across budgets, and can the system bound a lying client's harm to what flooding alone could cause? [Questions and proposed experiment](research/security/application.md#first-experiment-proposed) |
 | I18 | User intent as authority | Can trusted UI turn a user's action into a scoped, revocable grant that applications and agents receive? [User-intent questions](research/security/application.md#questions-for-the-deep-angles) |
 | I19 | Isolating shared hardware under a latency target | Which side-channel mitigations can a workstation afford while it keeps foreground latency? [Shared-hardware questions](research/security/application.md#questions-for-the-deep-angles) |
 | I20 | Shared inference service | Is one shared model service worth more than per-application copies, and does it need OS mechanisms beyond file mapping, IPC and GPU scheduling? [Verdict conditions](research/local-inference/application.md#three-conclusions-to-reach) |
+| I21 | Core use for selected desktop apps | Do reserved cores keep a selected app near its unloaded performance under a background build, or does the shared L3 and memory bandwidth of the Ryzen 7 5800X3D make cache control a precondition? [Core-use angle](research/core-use/application.md) |
 
 [architectures]: sources/OS-Research-Seed.md#3-research-map-alternative-os-architectures
 [hardware]: sources/OS-Research-Seed.md#5-research-map-data-memory-and-hardware
