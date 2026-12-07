@@ -67,6 +67,55 @@ Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_D
   Select-Object VirtualizationBasedSecurityStatus, SecurityServicesRunning
 ```
 
+## CPU security features observed 2026-12-07
+
+Read from Windows for [R25](research/security/application.md#shared-hardware-leaks-on-the-workstation-r25-r26-i19).
+Windows runs under Hyper-V (see above), so CPUID shows what the
+hypervisor passes on, which may differ from bare metal.
+
+- CPUID leaf 1 reports family 19h, model 21h, stepping 2.
+- The microcode revision Windows loaded is `0x0a201205`
+  (`HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0`, value
+  `Update Revision`, little-endian). Linux v7.3 requires at least
+  `0x0a201211` on this model and stepping before it treats VERW as a TSA
+  mitigation. The firmware is ASUS version 2604 of 2022-02-25; AMD lists
+  the TSA fix for this CPU in ComboAM4v2PI 1.2.0.E (2025-01-22) and the
+  Inception microcode in 1.2.0.B (2023-08-25). The revision applies to
+  the environment that loaded it: Linux can load newer microcode from its
+  firmware package early at boot (tag 20260309 holds `0x0a201211` for
+  this model and stepping), while a probe booted from the firmware runs
+  on whatever the firmware loaded. Each timed run should record its own
+  revision.
+- CPUID leaf 8000_001Dh: L1 data and instruction caches 32 KiB, 8-way,
+  64 sets; L2 512 KiB, 8-way, 1,024 sets; L3 96 MiB, 16-way, 98,304 sets
+  of 64-byte lines, shared by 16 threads. Two threads per core.
+- CPUID leaf 7 sets the Platform QoS monitoring and enforcement bits, but
+  leaves 10h, Fh and 8000_0020h return zero, so the allocation masks and
+  bandwidth limits are not visible here.
+- Speculation controls (CPUID 8000_0008h EBX `0x3112d215`): IBPB, IBRS,
+  STIBP, SSBD and PSFD are reported, and so is the "STIBP always on"
+  preference. CPUID 8000_0021h EAX is `0x00000001`: no Automatic IBRS,
+  and neither `SBPB` nor `IBPB_BRTYPE` is advertised. That says nothing
+  about the microcode: on bare-metal family 19h, Linux v7.3 recognises
+  the IBPB extension against Inception by trying an SBPB write to
+  `PRED_CMD` (`arch/x86/kernel/cpu/amd.c`), and in a guest it uses what
+  the hypervisor advertises. Whether `0x0a201205` carries the extension
+  is unknown.
+- CPUID leaf 7 reports the CET shadow stack but not PKU. Whether PKU is
+  absent or hidden by the hypervisor was not checked; compiler tables
+  list it for Zen 3.
+
+The CPUID values come from [`scripts/cpuid-features.rs`](scripts/cpuid-features.rs),
+which prints the leaves and subleaves above; rerun it on bare metal to
+compare with Hyper-V.
+
+```powershell
+rustc -O --edition 2021 scripts/cpuid-features.rs -o $env:TEMP\cpuid-features.exe
+& $env:TEMP\cpuid-features.exe
+Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0' -Name 'Update Revision'
+Get-CimInstance Win32_BIOS | Select-Object SMBIOSBIOSVersion, ReleaseDate
+```
+
 ## PCI topology and DMA isolation
 
 Observed 2026-12-04 from Windows device properties. Each device's first

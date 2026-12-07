@@ -1,10 +1,12 @@
 # Security against hostile applications
 
-Status: questions framed 2026-11-30; no literature verified yet for the five
-deep security angles (every system under [Questions left to R05–R10](#questions-left-to-r05r10)
-now links to verified findings). This note holds the scope, questions and
-leads for the first security session. Findings go in `research.md` once
-their sources are checked.
+Status: questions framed 2026-11-30. On 2026-12-07 the angle on leaks
+through shared hardware (R25, R26, I19) was verified and given a
+[verdict](#shared-hardware-leaks-on-the-workstation-r25-r26-i19); its
+findings are in [research.md](research.md). The other four deep angles
+still have only the questions and leads below. Every system under
+[Questions left to R05–R10](#questions-left-to-r05r10) links to verified
+findings.
 
 The [threat model](../../decision-log.md#2026-11-30---threat-model-hostile-applications-faulty-drivers)
 treats applications as potentially hostile and drivers as potentially faulty.
@@ -108,6 +110,208 @@ user-driven access control and desktop portals. Record what each demonstrated
 and its limits: spoofing, habituation, and trusted input and output. When an
 agent acts for the user, what counts as the user's intent?
 
+## Shared-hardware leaks on the workstation (R25, R26, I19)
+
+Result of 2026-12-07. The question: on the workstation's Zen 3 CPU, which
+speculative and shared-hardware leaks must a kernel close between hostile
+applications, and what does each mitigation add to a system call and an
+address-space switch? Can wall-less apps keep secrets from each other at
+a cost the owner accepts, and if not, what exactly can one read from
+another? Evidence is in [research.md](research.md); statements marked
+*inference* are this project's reasoning.
+
+### What a kernel must add between hostile applications
+
+The [accepted weakness](../../decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)
+does not cover the kernel's or walled apps' secrets, so on the walled path
+these mitigations are requirements, not options (*inference*). Sources:
+[Zen 3 leaks](research.md#speculative-and-shared-core-leaks-on-zen-3-r25),
+[partitioning and flushing](research.md#what-partitioning-and-flushing-can-close-r25).
+
+| Crossing | Required on Zen 3 | Published cost on Zen 3 | Probe can time it |
+| --- | --- | --- | --- |
+| Every kernel entry and return (SRSO) | Either *safe RET*: an untraining sequence on every entry and a safe return for every function return inside the kernel; or *IBPB on entry*, which on Zen 3 also needs a return-predictor fill. Both need the Inception microcode | Ryzen 5 5600G, microcode older than the fix: IBPB on entry cost 35.05 % (one core) and 29.35 % (all cores) in UnixBench, and one IBPB 738 cycles. Safe RET: only an EPYC 7763 server, from benchmark sites | Yes: the system-call row with each complete path |
+| Every kernel entry | Retpolines (no Automatic IBRS before Zen 4); SMEP and SMAP; masking, or an LFENCE made dispatch-serializing, at bounds checks the caller controls | None found | Partly: retpolines only on the paths the probe has |
+| Every return to user mode | VERW with a memory operand (TSA), effective only with microcode at least `0x0a201211` on this CPU | None found | Yes, as an instruction; its effect depends on the microcode loaded |
+| Switch between hostile address spaces | IBPB, with the microcode that extends it to branch types, then a 32-call fill of the return predictor | Ryzen 5 5600X: 808 cycles per IBPB, 94 per fill | Yes: the CR3-switch rows with both added |
+| Sibling threads in different domains | STIBP; VERW before idle; SQUIP and the REP-string channel have no fix, so hostile domains do not share a core, or SMT is off | None found | STIBP only, as a register write |
+| Successive domains on one core | Not covered by any row above: IBPB, the fill and VERW clear predictors and buffers, not the L1 and L2 caches. Closing it needs a cache flush with padding, or keeping hostile domains off a core in turn | Haswell, 2013: see the time-protection findings | Not proposed |
+| Cores sharing the L3 | Optional, depending on the threat model: colour the L3 or use allocation masks; no isolation of memory bandwidth is possible | Haswell, 2013: 2.8 % on average with half the cache, unpadded | No; whether this CPU enforces masks needs a bare-metal check |
+| Energy and frequency observations | Keep energy counters (RAPL) privileged; turning off core boost closes the frequency signal of Collide+Power at a performance cost, conditional on the threat model | None found | No |
+
+The two SRSO rows come from Linux v7.3, which untrains on entry
+(`UNTRAIN_RET`) before using the safe return, and whose `write_ibpb`
+fills the return predictor on CPUs where IBPB leaves it intact. An LFENCE
+stops speculation only where it is dispatch-serializing: Linux makes it
+so on AMD by setting bit 1 of `DE_CFG`, and CPUID under Windows on this
+machine does not report the "always serializing" bit. The probe neither
+sets the bit nor reads it back, so its timer fences rest on the same
+open condition
+([probe limits](../../experiments/boundary-probe/README.md#limits)).
+
+**The workstation today.** The microcode Windows loaded on 2026-12-07 is
+revision `0x0a201205`, below the `0x0a201211` that Linux requires for
+the TSA mitigation on this model and stepping. The firmware dates from
+2022-02-25; AMD lists the TSA fix for this CPU family in firmware
+package ComboAM4v2PI 1.2.0.E (2025-01-22)
+([lab inventory](../../environment.md#cpu-security-features-observed-2026-12-07)).
+Whether the loaded microcode extends IBPB against Inception is unknown:
+on bare metal Linux finds out by trying an SBPB write to `PRED_CMD`, not
+from CPUID, and Windows sees CPUID only through Hyper-V.
+*Inference:* an OS that loads microcode itself at boot, as Linux does
+from its firmware package (which holds `0x0a201211` for this CPU), can
+apply the TSA fix without a firmware update. The probe boots from the
+firmware and loads none, so a probe run times VERW without its clearing
+effect unless the firmware is updated; each run should record the
+revision it ran on.
+
+*Inference:* the [boundary probe](../isolation/application.md#boundary-probe-r05-r06)
+measured its 20.7–21.6 ns system call and 183–216 ns address-space round
+trip with none of these. The published component costs suggest what they
+add: 738–808 cycles for one IBPB is about 0.16–0.24 µs between this
+CPU's 4.5 GHz boost and its 3.4 GHz base clock, close to or above the
+whole unmitigated round trip, which crosses two switches. Those figures
+come from other Zen 3 parts and microcode, and a crossing's cost is not
+the sum of its parts. The walled path is therefore dearer than the probe
+shows, and the wall-less path's saving correspondingly larger, by an
+amount the complete crossings still have to give.
+
+### Wall-less apps: no published confidentiality on Zen 3
+
+*Inference*, from the
+[shared-address-space findings](research.md#confidentiality-in-one-shared-address-space):
+no published and evaluated set of mitigations makes mutually hostile apps
+in one address space confidential on Zen 3. The decision of 2026-12-06
+therefore applies: if the wall-less path is built, it carries a
+documented weakness. The checked format and compiler are not yet chosen,
+so the statement is a conservative policy, not a demonstrated attack:
+
+- **Who can read.** Any wall-less app, through code the local compiler
+  produced from its checked format.
+- **What to treat as exposed.** Everything mapped readable in the shared
+  address space: other wall-less apps' data and the runtime's own.
+  Whether a given byte can actually be recovered depends on the code the
+  compiler generates and on a channel the app can observe.
+- **What stays a requirement.** The kernel's and walled apps' secrets
+  must stay confidential, and that still needs evidence. Supervisor-only
+  mappings stop Meltdown, which AMD states does not apply to its
+  processors, but not Spectre gadgets in the kernel that a call from the
+  app steers into reading the kernel's own data. Walled apps' memory is
+  in other address spaces, which the mitigations above protect.
+- **Through which variants.**
+  - Branch-direction misprediction (Spectre v1) past the compiler's
+    bounds checks. A mask the compiler *loads* from memory can be
+    mispredicted by PSF unless PSFD or SSBD is set, as in AMD's example;
+    a mask encoded as an immediate has no such load.
+  - Poisoned branch-target, return and return-stack predictors (Spectre
+    v2, Inception) between apps. A call from one wall-less app to
+    another does not pass through the kernel. IBPB is the strongest
+    predictor barrier on Zen 3, needs a separate return-predictor fill,
+    and is a privileged register write.
+  - Store bypass (Spectre v4), unless SSBD is set for every thread of
+    the shared space.
+  - SQUIP and other contention channels, when two wall-less apps run on
+    the two threads of one core.
+- **Under which settings.** With current microcode and every kernel
+  mitigation above, because those act at kernel crossings and
+  address-space switches, which wall-less calls skip.
+
+**What would close it, and the price.**
+
+- *Separate address spaces*, AMD's own recommendation for "where
+  isolation is required": that is a wall, at the probe's 183–216 ns per
+  round trip plus the mitigations above.
+- *A Swivel-style compiler* with no SMT sharing: 47.3 % more execution
+  time on average (geometric mean) on its SPEC subset, about 68 % of the
+  original throughput, on Intel and never evaluated on AMD. Swivel leaves
+  store bypass to SSBD; on Zen 3, PSF needs PSFD or SSBD as well, and a
+  configuration counts as confidential only with evidence for both. It
+  would also need a predictor flush between apps, which on Zen 3 only
+  the kernel can issue. *Inference:* for the selected kinds of app
+  (games, inference, builds), whose point is speed, a slowdown of that
+  size outweighs the crossings it saves unless crossings dominate their
+  time, which has not been measured.
+- *Several shared spaces* (*inference*, a candidate): wall-less apps that
+  may read each other share one space, and different groups sit in
+  different spaces, like Cloudflare's trust cordons. Within a group the
+  weakness stands; between groups a wall costs a round trip.
+
+*Inference*, on placement: running wall-less apps in the kernel's address
+space would expose the kernel's secrets to the same variants, which the
+acceptance does not cover. That supports a separate user-mode space,
+already the option the decision log returns to the owner.
+
+**Owner's answer, 2026-12-07.** Asked whether these findings change the
+[two-paths decision](../../decision-log.md#2026-12-03---two-application-paths-hardware-walls-first),
+the owner chose the option "no change". As presented to the owner, that
+option read: the decision already allows for both outcomes, the
+mitigations make the wall-less path more attractive for speed, the
+missing confidentiality confines it to trusted code, and the
+mitigations' unknown cost is for the next measurement to settle. No
+decision-log entry was added.
+
+### GPU between clients (R26)
+
+Games and local inference, two of the selected kinds of app, share the
+RTX 3070 Ti. *Inference*, from the
+[GPU findings](research.md#gpu-leaks-between-clients-r26): a driver
+Tembrafo owns must zero video memory before giving it to another client
+and keep performance counters and memory-usage queries privileged. An L2
+channel between time-sliced clients was shown on other Ampere and Ada
+GeForce cards, with the Linux driver current in 2023; closing it by
+flushing the L2 at a context switch depends on driver support that no
+source documents, at an unmeasured cost. Whether a TLB channel exists
+between time-sliced GeForce clients is open: the TLB channel found so
+far ran across MIG partitions on data-centre cards. Not sharing the GPU
+in time between mutually hostile clients avoids both. No source tested
+an RTX 3070 Ti or the workstation's Windows driver.
+
+### Proposed measurement (not run)
+
+Extend the [boundary probe](../../experiments/boundary-probe/README.md)
+with paired rows, alternated within one run as for the capability check.
+The verdict rests on the complete crossings; the single parts only
+attribute the cost.
+
+1. *Complete crossings, one paired row per policy.* A system-call round
+   trip and an address-space round trip (A→B→A, two entries and two
+   exits), each with the full policy: SRSO by safe RET (untraining on
+   entry, safe return for the kernel's function returns) or by IBPB on
+   entry with its return fill; VERW on every exit before `sysretq`; and,
+   at each switch between spaces, IBPB with the return fill.
+2. *Parts, for attribution.* VERW alone, the safe-RET path alone, IBPB on
+   entry alone, and the switch barrier alone.
+3. *Single operations.* IBPB (`wrmsr` to `PRED_CMD`), a `SPEC_CTRL` write
+   (STIBP, SSBD), VERW, a 32-call return fill.
+
+The probe should also make LFENCE dispatch-serializing as Linux does and
+report the `DE_CFG` bit it read back, report the microcode revision it
+ran on, and, on bare metal, whether an SBPB write is accepted. Run it in
+the guest first, noting that Hyper-V may intercept the MSR writes, then
+on bare metal from the USB stick. Without a firmware update, the
+bare-metal VERW runs without its TSA effect. Proposed verdict: set the
+sustained mean of each complete crossing against the 10 ns per-request
+yardstick, state which crossings move from per request to per batch, and
+give the smallest batch that keeps each under 1 % of a core.
+
+### Threat-model question for the synthesis
+
+Are cache and timing channels between walled apps inside the threat
+model, both between cores and between domains that follow each other on
+one core? *For:* the L3 and the memory controller are shared by all
+eight cores, and a hostile app could learn the secret-dependent memory
+accesses of another, as cross-core Prime+Probe did against GnuPG; with
+SMT off, one domain still inherits the L1 and L2 state of the one before
+it on the same core, which the required barriers do not clear. *Against:*
+closing the cross-core channel needs L3 colouring or allocation masks,
+both unverified on this CPU, gives up large pages for colouring, and
+leaves memory bandwidth shared; closing the same-core channel needs a
+cache flush padded to its worst case at every switch between hostile
+domains; on a single-user workstation the user's own apps rarely hold
+such secrets. Until the owner answers, the switch costs above assume
+that hostile domains may follow each other on a core without a cache
+flush. This is an owner question below, not a decision.
+
 ## Questions left to R05–R10
 
 - **R05 Singularity:** answered in
@@ -166,8 +370,9 @@ variant of the timed shared-device run in the [handoff](../../handoff.md).
 These came from memory and quick searches. Check each against a primary
 source before it enters a note.
 
-- Ge et al., time protection, EuroSys 2019. LeftoverLocals, CVE-2023-4969, and
-  whether NVIDIA was affected.
+- *Verified 2026-12-07:* Ge et al., time protection, EuroSys 2019;
+  LeftoverLocals, CVE-2023-4969, with NVIDIA not affected
+  ([findings](research.md)).
 - Thunderclap, NDSS 2019. Markuze et al., IOMMU protection, ASPLOS 2016.
   Linux strict and lazy IOMMU invalidation, rIOMMU, DAMN.
 - Hardy, "The Confused Deputy", 1988. Capsicum, USENIX Security 2010.
@@ -188,6 +393,15 @@ source before it enters a note.
 
 ## Open owner questions
 
+- Whether cache and timing channels between walled apps are inside the
+  threat model, between cores and between domains that follow each other
+  on one core ([question](#threat-model-question-for-the-synthesis)). Not
+  urgent: it decides whether Tembrafo must partition the L3 or flush
+  caches at a switch.
+- Whether to update the workstation's firmware to a package with the TSA
+  microcode before the probe's bare-metal run. The probe loads no
+  microcode itself, unlike Linux. It is the owner's machine and the
+  owner's call ([why](#what-a-kernel-must-add-between-hostile-applications)).
 - Which target the first experiment uses. The memory-pool replay is
   suggested.
 - Which deep angle leads the experiment after that. DMA invalidation before

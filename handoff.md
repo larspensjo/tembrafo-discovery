@@ -206,99 +206,135 @@ is unmeasured, and on R25.
 [Probe results](experiments/boundary-probe/README.md) ·
 [Verdict](research/isolation/application.md#boundary-probe-r05-r06)
 
+On 2026-12-07 R25 and R26 covered leaks through shared hardware on the
+workstation, from AMD bulletins and whitepapers, Linux v7.3 and the
+original papers; the owner's review the same day corrected eighteen
+points. A kernel that keeps hostile apps apart on Zen 3 must close
+Inception on every kernel entry, either by untraining the return
+predictor and using a safe return, or by IBPB with a return-predictor
+fill. It adds VERW to every exit (TSA), and IBPB with a fill to every
+switch between hostile address spaces. Hostile domains must not share a
+core, because SQUIP has no fix. None of these barriers clears the L1 or
+L2 caches for the next domain on the same core. Published parts exist
+for other Zen 3 chips: 738–808 cycles per IBPB, 94 per fill, and 29–35 %
+in UnixBench for IBPB on every entry. No complete crossing has been
+measured, and the probe ran with no mitigation. The workstation's loaded
+microcode, `0x0a201205`, is older than the TSA fix needs; Linux could
+load a newer one at boot, but the probe cannot. Time protection closes
+cache channels by colouring and flushing. Haswell could not flush its L1
+alone, and no x86 CPU read resets its prefetchers. How the 5800X3D maps
+addresses to L3 sets is undocumented. No published mitigation set makes
+wall-less apps confidential from each other on Zen 3. AMD itself prefers
+separate address spaces where isolation is needed, and its PSF can
+mispredict a mask a sandbox loads from memory. So the accepted weakness
+applies, as a conservative policy: everything the shared space maps
+readable is treated as exposed, while the kernel's and walled apps'
+secrets remain requirements that still need evidence. On the GPU, NVIDIA
+is not affected by LeftoverLocals, but video memory must be zeroed
+between clients, and an L2 channel between time-sliced clients was shown
+on other Ampere and Ada GeForce cards.
+[Findings](research/security/research.md) ·
+[Verdict](research/security/application.md#shared-hardware-leaks-on-the-workstation-r25-r26-i19)
+
 ## Next step
 
-**Security against hostile applications, starting with shared-hardware
-leaks (R25, R26, I19).** *Proposed on 2026-12-06 by the session that ran
-the boundary probe. The owner confirms it or picks another candidate.*
+**Time the required mitigations at the boundaries (R25, I19, R05, R06).**
+*Proposed on 2026-12-07 by the session that ran R25. The owner confirms
+it or picks another candidate. A VM run needs the Project orchestration
+session's go.*
 
-Question: on the workstation's Zen 3 CPU, which speculative and
-shared-hardware leaks must a kernel close between hostile applications,
-and what does each mitigation add to a system call and an address-space
-switch? Can apps that share one address space without walls keep secrets
-from each other at a cost the owner accepts? If not, what exactly would
-the documented weakness let one wall-less app read from another?
+Question: on the workstation's Ryzen 7 5800X3D, what do the Zen 3
+mitigations that a kernel must apply between hostile applications add
+to a system call and to a round trip into another address space? With
+them, which crossings still fit on every request at the 1 % yardstick,
+and how large must a batch be for the rest?
 
-### Why this step (evaluation of 2026-12-06)
+### Why this step (evaluation of 2026-12-07)
 
-The owner's
-[decision on two application paths](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
-waits for the boundary probe and R25. The probe has reported. It gives
-the cost of walls without mitigations, in a guest: 21 ns per system call in
-a minimal kernel and 183–216 ns per round trip into another address space. R25 supplies
-the other half: what the mitigations add to each crossing on Zen 3, and
-whether the wall-less path can be confidential at all. Three candidates
-were compared:
+The [two-paths decision](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
+waited for the probe and R25. Both have reported. R25 settled the
+wall-less path's confidentiality: none on Zen 3, so the
+[accepted weakness](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)
+applies. What it could not settle is the price of walls: the probe ran
+without mitigations, and R25 found the required ones and published costs
+of their parts on other Zen 3 chips, but no complete crossing. Three candidates were compared:
 
-1. **R25, as above.** It is the remaining gate of the two-paths decision.
-   It also names the mitigations whose cost the probe would have to
-   measure, because the probe ran with none.
-2. **A bare-metal session on the workstation.** The owner boots the
-   probe's `BOOTX64.EFI` from a USB stick with Secure Boot off, then a
-   Linux live system for the device observation (I15). This settles the
-   PCID and bare-metal TLB rows, and the FLR, ATS and IOMMU-group rows of
-   the containment verdict. It needs the owner's time and a reboot of the
-   shared host. It would also show whether the slow boots seen in the VM
-   occur without nested paging. Whether bare metal and PCID change the
-   guest's verdict on address-space round trips is open until then. It
-   can run beside R25.
-3. **Crossing rates of the selected applications.** Count how many system
-   calls and inter-process messages a game, a local-inference run and a
-   build make per second, to turn the probe's costs into shares of their
-   time. This decides whether the wall-less path's saving matters, but on
-   Windows it needs administrator tracing (`wpr`), and the rates depend on
-   which OS interface the apps would use on Tembrafo.
+1. **Mitigation rows in the boundary probe.** Paired rows for a complete
+   system call and a complete address-space round trip under each
+   mitigation policy, with the parts kept only for attribution. The code is a
+   small change to an existing probe, the guest run needs one go, and
+   the bare-metal run joins the USB session. It gives the wall side of
+   the decision with the costs a real kernel pays.
+2. **Crossing rates of the selected applications.** The other unknown
+   in the decision: how often games, inference and builds cross. It
+   needs administrator tracing on Windows or a Linux live system, and
+   the rates only approximate what the apps would do on Tembrafo's
+   interface.
+3. **The other four security angles (I17, R27, R28, R29).** Literature
+   only, and needed for the threat-model synthesis, but none gates the
+   two-paths decision.
 
-Recommendation: R25, with the bare-metal session alongside if the owner
-has time.
+Recommendation: the mitigation rows, run in the guest now and on bare
+metal with the USB stick. The owner has no stick yet, prefers one
+stick for the probe and the Linux check, used one after the other, and
+named a Verbatim 64 GB (USB 3) as the candidate.
 
 ### What is settled
 
 - **Owner decisions.** Hardware walls first for every application; the
-  wall-less path waits for the probe and R25
+  wall-less path waits for the probe and R25, and both have now reported
   ([decision](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)).
   Speculative leaks among wall-less apps are an accepted, documented
-  weakness unless R25 finds a mitigation whose cost the owner accepts;
-  leaks of the kernel's or walled apps' secrets are not
+  weakness; leaks of the kernel's or walled apps' secrets are not
   ([decision](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)).
-- **Scope.** The owner chose on 2026-11-30 to go deep on the five angles
-  inside the threat model and to give the others a short map entry
-  ([security scope](research/security/application.md#scope)).
-- **What the probe leaves for this step.** Crossing costs on this machine
-  without mitigations, a threshold and workload chosen by the session
-  (1 % of a 1 µs request budget, recorded as reversible), and a probe that
-  can time a mitigation on its entry or switch path once R25 names one
-  ([verdict](research/isolation/application.md#boundary-probe-r05-r06)).
+  On 2026-12-07 the owner confirmed that R25 leaves the two-paths
+  decision unchanged
+  ([answer](research/security/application.md#wall-less-apps-no-published-confidentiality-on-zen-3)).
+- **R25's verdict.** The required mitigations per crossing, the exact
+  weakness of the wall-less path, and the proposed measurement
+  ([verdict](research/security/application.md#shared-hardware-leaks-on-the-workstation-r25-r26-i19)).
+- **The probe.** Paired rows alternate within one run, block means are
+  the sustained cost, and builds are identified by their `.text` hash
+  ([README](experiments/boundary-probe/README.md)).
 
 ### What the step should produce
 
-1. Verify the leads in the
-   [security scope](research/security/application.md) from primary
-   sources, starting with seL4 time protection (R25), Swivel's
-   WebAssembly hardening, AMD's Zen 3 advisories, and GPU leftover memory
-   (R26). Write `research/security/research.md`.
-2. For each mitigation that applies to Zen 3, state what it closes, where
-   it runs (entry, exit, address-space switch, core switch) and its
-   published cost. Mark which costs the probe could measure on this
-   machine, and propose that measurement without running it.
-3. State the wall-less path's confidentiality: the mitigations that would
-   make it confidential and their cost, or the exact weakness the owner
-   would accept.
-4. Give the other deep angles their first verified findings, and frame the
-   threat-model question for the synthesis, as the security scope asks.
-5. Ask the owner whether the probe and R25 together change the two-paths
-   decision. Do not add a decision-log entry unless the owner accepts one.
+1. The rows of the
+   [proposed measurement](research/security/application.md#proposed-measurement-not-run),
+   paired like the capability check, keeping `unsafe` in the probe's
+   marked hardware files.
+2. A guest run after the orchestration session's go. Report whether
+   Hyper-V intercepts the MSR writes; if it does, the guest figures for
+   IBPB and `SPEC_CTRL` are the hypervisor's, not the CPU's.
+3. The bare-metal run when the USB stick arrives, together with the
+   PCID rows and the Linux device check. Copy `boundary-probe.txt` off
+   the stick and check that it reads before writing the Linux image to
+   the same stick. Ask the owner beforehand whether to update the
+   firmware first: the probe loads no microcode, so without the TSA
+   microcode (at least `0x0a201211`) from the firmware, VERW is timed
+   without its clearing effect. Record the revision of every run.
+4. Results in the probe's README, and the verdict in the
+   [security candidates](research/security/application.md) and the
+   [probe verdict](research/isolation/application.md#boundary-probe-r05-r06):
+   the sustained mean of each complete crossing against the 10 ns
+   yardstick, and the smallest batch that keeps it under 1 % of a core.
+   The verdict assumes hostile domains may follow each other on a core
+   without a cache flush, until the owner answers the threat-model
+   question.
+5. Ask the owner whether the mitigated costs change the two-paths
+   decision; after R25 the owner kept it unchanged; the price of walls
+   with mitigations is still unmeasured. Do not add a decision-log entry unless the owner accepts
+   one.
 
 ### Reading order
 
 1. This section and [where things stand](#where-things-stand).
-2. The decision-log entries on
-   [two application paths](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
-   and the [accepted weakness](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness).
-3. The [security scope, questions and leads](research/security/application.md).
-4. The [boundary probe verdict](research/isolation/application.md#boundary-probe-r05-r06)
-   and its [limits](experiments/boundary-probe/README.md#limits).
-5. [Limits of language isolation](research/isolation/research.md#limits-of-language-isolation-against-hostile-code).
+2. The [R25 verdict](research/security/application.md#shared-hardware-leaks-on-the-workstation-r25-r26-i19)
+   and the [Zen 3 table](research/security/research.md#speculative-and-shared-core-leaks-on-zen-3-r25).
+3. The [boundary probe README](experiments/boundary-probe/README.md),
+   its paired capability-check rows and its limits.
+4. The [CPU security features observed](environment.md#cpu-security-features-observed-2026-12-07)
+   in the lab inventory.
 
 ### Host rules
 
@@ -330,8 +366,9 @@ memory, coordinated by the Project orchestration session.
 Reordered on 2026-12-06, after the owner made maximum performance for
 selected apps a research priority
 ([working assumption](decision-log.md#2026-12-06---maximum-performance-for-selected-apps-is-a-research-priority)).
-The work that gates the wall-less path comes first; R25 is now the next
-step, and the bare-metal session and crossing rates complete the probe.
+The work that gates the wall-less path comes first; on 2026-12-07 R25
+reported, the mitigation rows became the next step, and the bare-metal
+session and crossing rates complete the probe.
 Next comes work on
 the three measured kinds of app: builds (cache and memory, then core
 use, which serves all three), games (GPU placement) and local inference. Each evaluation may reorder,
@@ -346,7 +383,11 @@ the run, the owner confirms it and sets any threshold, as in the
   writes `boundary-probe.txt` to the stick. In the same session he boots a
   Linux live system, without installing it, and records `lspci -vvv` and
   `/sys/kernel/iommu_groups`. The USB boot also runs the probe's
-  task-register restore against a firmware that may use one. Verdict:
+  task-register restore against a firmware that may use one, and, once
+  written, the mitigation rows of the next step. The owner prefers one
+  stick (Verbatim 64 GB, USB 3), reformatted between the probe and the
+  Linux image; copy `boundary-probe.txt` off the stick and check that it
+  reads before writing the Linux image. Verdict:
   give the PCID rows and bare-metal TLB refill costs beside the guest's;
   state whether a round
   trip into another address space is still a per-batch boundary at the
@@ -362,6 +403,13 @@ the run, the owner confirms it and sets any threshold, as in the
   crossing costs would take, and whether the wall-less path's saving
   exceeds the 1 % threshold. Rates on Windows or Linux only approximate
   what the apps would do on Tembrafo's interface.
+- **The other security angles (I17, R27, R28, R29).** Added on
+  2026-12-07, after R25 and R26. Verify the leads for hints that cross
+  budgets, DMA isolation, capabilities and the trusted path, give each
+  its first findings in `research/security/research.md`, and settle the
+  threat-model question R25 framed (cache channels between walled apps
+  on different cores).
+  [Scope, questions and leads](research/security/application.md)
 - **Extend the cache replay (R01, I01).** Give the manager the option to
   bypass admission on the existing one-pass bit. Compare identical actions
   before adding hints. Test releasing a one-pass page after a hit separately

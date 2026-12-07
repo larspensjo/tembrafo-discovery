@@ -723,7 +723,9 @@ Whether to build it is still decided after the boundary probe and R25.
   mitigation whose cost the owner accepts, speculative leaks among
   wall-less apps are an accepted, documented weakness. Leaks of the
   kernel's or walled apps' secrets are not accepted
-  ([decision](../../decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)).
+  ([decision](../../decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)). *Since
+  2026-12-07:* R25 found no such mitigation on Zen 3
+  ([verdict](../security/application.md#wall-less-apps-no-published-confidentiality-on-zen-3)).
 
 The evaluation below informed the decision.
 
@@ -765,6 +767,9 @@ The evaluation below informed the decision.
   CPU and cost Tembrafo would accept. R25 carries that question. Until it
   answers, the wall-less path suits only apps the owner trusts not to spy on
   their neighbors.
+  *Since 2026-12-07:* R25 found no published mitigation set that makes
+  them confidential on Zen 3, and states the weakness as a conservative
+  policy ([R25 verdict](../security/application.md#wall-less-apps-no-published-confidentiality-on-zen-3)).
 - **Decide now:**
   - Every app can run behind hardware walls, and this path comes first.
   - The application interface (capabilities and channels) is the same on
