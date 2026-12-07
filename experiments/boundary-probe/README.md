@@ -138,7 +138,8 @@ boots the probe and succeeds only if the probe completes (QEMU exit 33).
 The same `BOOTX64.EFI` boots on bare metal from a FAT-formatted USB stick
 at `EFI\BOOT\BOOTX64.EFI`. There it prints to the screen and writes
 `boundary-probe.txt` to the stick. That boot needs Secure Boot off or the
-image enrolled, and it has not been done; see [limits](#limits).
+image enrolled, and it has not been done; see
+[the prepared boot](#bare-metal-boot-prepared-not-done).
 
 **Build identifiers.** Two builds of the same source differ only in the
 PE header's time stamp and the debug record, so a build is identified by
@@ -408,10 +409,45 @@ see the limits.
   selected applications (games, local inference, builds) cross often
   enough for these costs to matter has not been measured.
 
-## Bare-metal boot (not done)
+## Bare-metal boot (prepared, not done)
 
-What would give the PCID rows and bare-metal TLB refills: boot the same
-`BOOTX64.EFI` from a USB stick on the workstation, with Secure Boot off,
-and read `boundary-probe.txt` from the stick. The probe writes its own
-report and needs no network or disk. It would need the owner's go and a
-reboot of the shared host, so it is listed as a candidate, not run.
+What it would give: the PCID rows and bare-metal TLB refills, from the
+same `BOOTX64.EFI` booted from a USB stick on the workstation. The probe
+writes its own report and needs no network or disk. The boot is the
+owner's decision; it reboots the shared host, so the orchestration
+session first confirms that no lane has a run, a build or unsaved work.
+
+**The stick** (prepared 2026-12-07): a Verbatim Store 'n' Go 64 GB, MBR,
+three partitions and about 20 GB left free.
+
+| # | Label | Size | Format | Holds |
+| --- | --- | --- | --- | --- |
+| 1 | `PROBE` | 1 GB | FAT32 | `EFI\BOOT\BOOTX64.EFI`, `.text` SHA-256 `c721282b…` (the review-fix build above); the report lands here |
+| 2 | `LINUXLIVE` | 8 GB | FAT32 | The files of `ubuntu-26.04.1-desktop-amd64.iso` (Linux 7.0), checked against the ISO's `md5sum.txt` |
+| 3 | `BACKUP` | 32 GB | NTFS | `linux-check\collect.sh` and its output folders; the owner's backups |
+
+**Checklist.**
+
+1. Before the reboot: Secure Boot off (Windows reported it off on
+   2026-12-06), and the orchestration session's all-clear.
+2. Reboot, press **F8** at the ASUS logo and pick the stick's entry for
+   partition 1 (the firmware is expected, not yet seen, to list one
+   entry per bootable partition).
+3. The probe prints its report on screen and writes
+   `\boundary-probe.txt` to `PROBE`, then returns to the firmware, which
+   goes on to the next boot entry. A hang: power off and on; the probe
+   writes nothing outside `PROBE`.
+4. For the device and CPU check, reboot with F8 again and pick partition
+   2, "Try or Install Ubuntu", then "Try". Open the `BACKUP` drive in the
+   file manager so it mounts, then in a terminal:
+   `sudo bash /media/ubuntu/BACKUP/linux-check/collect.sh`. It writes a
+   dated folder next to itself: PCI capabilities (`lspci -vvv`), IOMMU
+   groups, CPU flags and vulnerability status, the resctrl (L3 QoS)
+   interface, and the boot log.
+5. Back in Windows, copy `boundary-probe.txt` from `PROBE` and the dated
+   folder from `BACKUP` into `results/` here.
+
+The probe does not record the microcode revision. The Linux boot log's
+`microcode:` line shows the revision the firmware loaded, which is the
+one the probe ran on; Windows may load a newer one, so its figure does
+not stand for the probe's.

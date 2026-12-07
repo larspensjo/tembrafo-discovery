@@ -34,6 +34,15 @@ requires a Windows Server host.
 Record the machine in each experiment README when a run uses a different
 computer from this inventory.
 
+**Boot stick (2026-12-07).** A Verbatim Store 'n' Go 64 GB USB stick
+(62,026,416,128 bytes, disk 1 under Windows) with an MBR layout: `PROBE`
+1 GB FAT32, `LINUXLIVE` 8 GB FAT32 (Ubuntu 26.04.1 live files),
+`BACKUP` 32 GB NTFS and about 20 GB unallocated, kept for a later OS's
+data partition. It is for bare-metal boots of experiments; its backups
+are second copies, because an experimental OS's own USB driver could
+damage the whole stick.
+[Layout and boot checklist](experiments/boundary-probe/README.md#bare-metal-boot-prepared-not-done)
+
 For a custom x86 guest, QEMU on Windows can use WHPX if the Windows
 Hypervisor Platform feature is enabled. QEMU was absent from PATH during the
 inventory. Verify the installed features and boot a guest before relying on

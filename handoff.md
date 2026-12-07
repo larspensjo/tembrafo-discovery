@@ -275,9 +275,11 @@ of their parts on other Zen 3 chips, but no complete crossing. Three candidates 
    two-paths decision.
 
 Recommendation: the mitigation rows, run in the guest now and on bare
-metal with the USB stick. The owner has no stick yet, prefers one
-stick for the probe and the Linux check, used one after the other, and
-named a Verbatim 64 GB (USB 3) as the candidate.
+metal with the USB stick. On 2026-12-07 the owner prepared a Verbatim
+64 GB stick with three partitions: the probe, an Ubuntu 26.04.1 live
+system and a backup partition that also holds the Linux collection
+script. Neither boot has run
+([stick and checklist](experiments/boundary-probe/README.md#bare-metal-boot-prepared-not-done)).
 
 ### What is settled
 
@@ -306,10 +308,11 @@ named a Verbatim 64 GB (USB 3) as the candidate.
 2. A guest run after the orchestration session's go. Report whether
    Hyper-V intercepts the MSR writes; if it does, the guest figures for
    IBPB and `SPEC_CTRL` are the hypervisor's, not the CPU's.
-3. The bare-metal run when the USB stick arrives, together with the
-   PCID rows and the Linux device check. Copy `boundary-probe.txt` off
-   the stick and check that it reads before writing the Linux image to
-   the same stick. Ask the owner beforehand whether to update the
+3. The bare-metal run from the prepared stick, together with the PCID
+   rows and the Linux device check
+   ([checklist](experiments/boundary-probe/README.md#bare-metal-boot-prepared-not-done)).
+   The probe and Ubuntu sit on separate partitions, so neither erases
+   the other. Ask the owner beforehand whether to update the
    firmware first: the probe loads no microcode, so without the TSA
    microcode (at least `0x0a201211`) from the firmware, VERW is timed
    without its clearing effect. Record the revision of every run.
@@ -384,10 +387,12 @@ the run, the owner confirms it and sets any threshold, as in the
   Linux live system, without installing it, and records `lspci -vvv` and
   `/sys/kernel/iommu_groups`. The USB boot also runs the probe's
   task-register restore against a firmware that may use one, and, once
-  written, the mitigation rows of the next step. The owner prefers one
-  stick (Verbatim 64 GB, USB 3), reformatted between the probe and the
-  Linux image; copy `boundary-probe.txt` off the stick and check that it
-  reads before writing the Linux image. Verdict:
+  written, the mitigation rows of the next step. The stick (Verbatim
+  64 GB) was prepared on 2026-12-07 with separate partitions for the
+  probe, Ubuntu 26.04.1 and backups, and a script that collects the
+  Linux facts
+  ([checklist](experiments/boundary-probe/README.md#bare-metal-boot-prepared-not-done)).
+  Verdict:
   give the PCID rows and bare-metal TLB refill costs beside the guest's;
   state whether a round
   trip into another address space is still a per-batch boundary at the
