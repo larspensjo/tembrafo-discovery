@@ -132,6 +132,7 @@ cmp r15, r13
 jae 29f
 lfence
 rdtsc
+lfence                          # later instructions wait for the start read
 shl rdx, 32
 or rax, rdx
 mov rbx, rax

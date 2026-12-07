@@ -49,6 +49,12 @@ fn report_header(p: &mut hw::Probe) {
         "features: invariant tsc {}, rdtscp {}, pcid {}, invpcid {}, pge {}, 1 GiB pages {}",
         i.invariant_tsc, i.rdtscp, i.pcid, i.invpcid, i.pge, i.pdpe1gb
     );
+    let lfence = match i.lfence_serializing {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "unknown (no CPUID leaf 0x80000021)",
+    };
+    let _ = writeln!(p, "lfence always dispatch serializing: {}", lfence);
     let _ = writeln!(
         p,
         "tsc: {} Hz from 3 x 100 ms firmware Stall (spread {} Hz); logical processors {}",
@@ -57,12 +63,14 @@ fn report_header(p: &mut hw::Probe) {
 }
 
 /// Called by `hw::efi_main` while the firmware still owns the machine,
-/// because the second core is started through the firmware.
-fn cross_core(p: &mut hw::Probe, b: &mut hw::Bufs) {
+/// because the second core is started through the firmware. Returns
+/// whether every series ran.
+fn cross_core(p: &mut hw::Probe, b: &mut hw::Bufs) -> bool {
     let hz = p.info.tsc_hz;
-    let _ = writeln!(p, "\n-- cross-core message: one cache line, round trip (one way is about half) --");
+    let _ = writeln!(p, "\n-- cross-core request and reply: two cache lines, one written by each side; round trip --");
     let targets = p.ap_targets();
     let mut any = false;
+    let mut complete = true;
     for t in targets.iter().flatten() {
         any = true;
         for (per, warm, n) in [(1usize, WARM, N), (USER_BLOCK as usize, BLOCKS / 10, BLOCKS)] {
@@ -76,6 +84,7 @@ fn cross_core(p: &mut hw::Probe, b: &mut hw::Bufs) {
                     let _ = report_line(p, name.as_str(), &s, per as u64, hz);
                 }
                 Err(e) => {
+                    complete = false;
                     let _ = writeln!(p, "cpu {} ({}): {}", t.number, t.relation, e);
                 }
             }
@@ -84,16 +93,17 @@ fn cross_core(p: &mut hw::Probe, b: &mut hw::Bufs) {
     if !any {
         let _ = writeln!(p, "no second processor available");
     }
+    complete
 }
 
 /// Called by `hw::efi_main` after the probe owns the CPU.
 fn measure(p: &mut hw::Probe, b: &mut hw::Bufs) {
     let hz = p.info.tsc_hz;
 
-    let _ = writeln!(p, "\n-- timer: two fenced TSC reads back to back (ring 0) --");
+    let _ = writeln!(p, "\n-- timer: empty interval, the start read then the end read (ring 0) --");
     hw::timer_pairs(&mut b.s[..WARM + N]);
     let s = summarize(&mut b.s[WARM..WARM + N]);
-    let _ = report_line(p, "fenced rdtsc pair", &s, 1, hz);
+    let _ = report_line(p, "empty interval", &s, 1, hz);
 
     let _ = writeln!(p, "\n-- calls in one address space, blocks of {} dependent calls (ring 0) --", CALLS_PER_BLOCK);
     let kinds = [
@@ -101,6 +111,7 @@ fn measure(p: &mut hw::Probe, b: &mut hw::Bufs) {
         (CallKind::Direct, "direct call"),
         (CallKind::Indirect, "indirect call (fn pointer)"),
         (CallKind::Dyn, "trait-object call"),
+        (CallKind::Lookup, "indirect call to slot lookup"),
         (CallKind::CapCheck, "indirect call to cap check"),
     ];
     for (kind, name) in kinds {

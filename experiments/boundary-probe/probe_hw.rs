@@ -72,7 +72,12 @@ struct BootServices {
     hdr: TableHeader,
     _tpl: [usize; 7], // RaiseTPL .. FreePool
     create_event: extern "efiapi" fn(u32, usize, *mut c_void, *mut c_void, *mut *mut c_void) -> Efi,
-    _events: [usize; 8], // SetTimer .. UninstallProtocolInterface
+    _set_timer: usize,
+    _wait_for_event: usize,
+    _signal_event: usize,
+    close_event: extern "efiapi" fn(*mut c_void) -> Efi,
+    check_event: extern "efiapi" fn(*mut c_void) -> Efi,
+    _protocols: [usize; 3], // InstallProtocolInterface .. UninstallProtocolInterface
     handle_protocol: extern "efiapi" fn(*mut c_void, *const Guid, *mut *mut c_void) -> Efi,
     _mid: [usize; 10], // Reserved .. ExitBootServices
     _count: usize,     // GetNextMonotonicCount
@@ -247,19 +252,49 @@ pub fn cpuid(leaf: u32, sub: u32) -> (u32, u32, u32, u32) {
     (r.eax, r.ebx, r.ecx, r.edx)
 }
 
+// RDTSC is not serializing and can run out of order with the instructions
+// around it (AMD64 APM vol. 2, rev. 3.38, section 13.2.4, p. 408). LFENCE
+// orders it where LFENCE is dispatch serializing, which the report shows
+// (CPUID Fn8000_0021 EAX bit 2; section 7.6.4, p. 207). Without `nomem`, each
+// read is also a compiler barrier for memory accesses.
+
+/// Closes a timed interval: earlier instructions finish before the read.
+/// Also used for deadlines.
 #[inline(always)]
 pub fn tsc() -> u64 {
     let (lo, hi): (u32, u32);
-    unsafe { asm!("lfence", "rdtsc", out("eax") lo, out("edx") hi, options(nomem, nostack)) };
+    unsafe { asm!("lfence", "rdtsc", out("eax") lo, out("edx") hi, options(nostack)) };
+    ((hi as u64) << 32) | lo as u64
+}
+
+/// Opens a timed interval: earlier instructions finish before the read,
+/// and later ones wait for it.
+#[inline(always)]
+pub fn tsc_start() -> u64 {
+    let (lo, hi): (u32, u32);
+    unsafe { asm!("lfence", "rdtsc", "lfence", out("eax") lo, out("edx") hi, options(nostack)) };
     ((hi as u64) << 32) | lo as u64
 }
 
 pub struct Tsc;
 impl common::Clock for Tsc {
     #[inline(always)]
-    fn now() -> u64 {
+    fn start() -> u64 {
+        tsc_start()
+    }
+    #[inline(always)]
+    fn end() -> u64 {
         tsc()
     }
+}
+
+/// LFENCE always dispatch serializing: CPUID Fn8000_0021 EAX bit 2, or
+/// `None` where the leaf does not exist.
+pub fn lfence_always_serializing() -> Option<bool> {
+    if cpuid(0x8000_0000, 0).0 < 0x8000_0021 {
+        return None;
+    }
+    Some(cpuid(0x8000_0021, 0).0 & (1 << 2) != 0)
 }
 
 unsafe fn rdmsr(msr: u32) -> u64 {
@@ -366,6 +401,7 @@ pub struct Info {
     pub invpcid: bool,
     pub pge: bool,
     pub pdpe1gb: bool,
+    pub lfence_serializing: Option<bool>,
     pub tsc_hz: u64,
     pub tsc_spread: u64,
     pub cpus: usize,
@@ -429,6 +465,8 @@ struct Saved {
     es: u16,
     fs: u16,
     gs: u16,
+    /// The firmware's task register selector; 0 if it had none.
+    tr: u16,
     cr3: u64,
     cr4: u64,
     efer: u64,
@@ -470,9 +508,27 @@ fn bs(st: *mut SystemTable) -> &'static BootServices {
     unsafe { &*(*st).boot }
 }
 
+/// A firmware call that failed, with the status it returned (0 if the
+/// failure was not a firmware status, such as a timeout).
+pub struct FwError {
+    pub what: &'static str,
+    pub status: usize,
+}
+
+impl fmt::Display for FwError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.status == 0 {
+            write!(f, "{}", self.what)
+        } else {
+            write!(f, "{} (EFI status {:#x})", self.what, self.status)
+        }
+    }
+}
+
+/// The empty interval: the start read, then the end read.
 pub fn timer_pairs(out: &mut [u32]) {
     for o in out.iter_mut() {
-        let t0 = tsc();
+        let t0 = tsc_start();
         let t1 = tsc();
         *o = (t1 - t0) as u32;
     }
@@ -498,20 +554,34 @@ pub extern "efiapi" fn efi_main(image: *mut c_void, st: *mut SystemTable) -> usi
     let mut p = Probe::new(image, st);
     let mut b = take_bufs();
     super::report_header(&mut p);
-    super::cross_core(&mut p, &mut b);
+    // A run is complete only if every series ran and the firmware got the
+    // CPU back as it was.
+    let mut complete = super::cross_core(&mut p, &mut b);
     match p.take() {
         Ok(()) => {
             super::measure(&mut p, &mut b);
-            p.release();
+            let h = p.release();
+            if h.ok() {
+                let _ = writeln!(p, "\nhandover: {}", h);
+            } else {
+                complete = false;
+                let _ = writeln!(p, "\nhandover failed: {}", h);
+            }
         }
         Err(e) => {
+            complete = false;
             let _ = writeln!(p, "probe did not take the CPU: {}", e);
         }
     }
-    let _ = writeln!(p, "\n== done ==");
+    if complete {
+        let _ = writeln!(p, "\n== done ==");
+    } else {
+        let _ = writeln!(p, "\n== incomplete: see the errors above ==");
+    }
     p.finish();
     if p.info.hypervisor {
-        halt(0x10);
+        // QEMU's isa-debug-exit turns these into exit codes 33 and 35.
+        halt(if complete { 0x10 } else { 0x11 });
     }
-    0
+    if complete { 0 } else { 0x8000_0000_0000_0015 } // EFI_ABORTED
 }

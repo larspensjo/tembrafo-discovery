@@ -1,5 +1,7 @@
 //! CPU takeover, address-space switching and page-table helpers for `Probe`.
 use super::asm;
+use super::tsc_start;
+use core::fmt;
 use super::{
     DescPtr, EFER, G, GDT, IDT, KCODE, KDATA, KPD, KPDPT, KSTACK, LSTAR, MAX_SAMPLES, P, PML4,
     probe_enter_user, probe_exc_table, probe_int80, probe_kstack_top, probe_syscall_entry,
@@ -9,6 +11,47 @@ use super::{
     USER_STACK_B, USTACK, UPD, UPDPT, UPT, US, PS, CR4_PCIDE, CR4_PGE, CR4_SMAP, CR4_SMEP,
     write_cr3, write_cr4, wrmsr,
 };
+
+/// What `release` found and restored.
+pub(super) struct Handover {
+    /// The firmware's task register selector, saved by `take`.
+    tr: u16,
+    /// The task register after the release.
+    tr_now: u16,
+    /// Firmware interrupt gates that switch to an IST stack; `None` if the
+    /// firmware's interrupt table lies outside the probe's identity map.
+    ist_gates: Option<u32>,
+    tr_loaded: bool,
+}
+
+impl Handover {
+    /// The firmware has its own task register back, or it had none and no
+    /// interrupt gate of its needs one.
+    pub(super) fn ok(&self) -> bool {
+        if self.tr != 0 {
+            self.tr_loaded && self.tr_now == self.tr
+        } else {
+            self.ist_gates == Some(0)
+        }
+    }
+}
+
+impl fmt::Display for Handover {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.tr != 0 && self.ok() {
+            write!(f, "firmware task register {:#x} restored", self.tr)?;
+        } else if self.tr != 0 {
+            write!(f, "firmware task register {:#x} not restored (TR now {:#x})", self.tr, self.tr_now)?;
+        } else {
+            write!(f, "firmware had no task register (selector 0), which LTR cannot load; the probe's TSS stays in TR")?;
+        }
+        match self.ist_gates {
+            Some(n) => write!(f, "; firmware interrupt gates using an IST stack: {}", n)?,
+            None => write!(f, "; firmware interrupt table not readable")?,
+        }
+        write!(f, "; global translations flushed")
+    }
+}
 
 impl Probe {
     /// Takes the CPU from the firmware: own GDT, TSS, IDT, page tables
@@ -41,6 +84,7 @@ impl Probe {
             asm!("mov {0:x}, es", out(reg) s.es, options(nomem, nostack));
             asm!("mov {0:x}, fs", out(reg) s.fs, options(nomem, nostack));
             asm!("mov {0:x}, gs", out(reg) s.gs, options(nomem, nostack));
+            asm!("str {0:x}", out(reg) s.tr, options(nomem, nostack));
             s.cr3 = read_cr(3);
             s.cr4 = read_cr(4);
             s.efer = rdmsr(EFER);
@@ -93,12 +137,16 @@ impl Probe {
             dst[..src.len()].copy_from_slice(src);
             probe_thread_rip = [USER_BASE, USER_BASE + code.2];
 
+            // Clearing PGE flushes every translation, the firmware's global
+            // ones included, before the probe's tables are loaded; the
+            // probe's own PGE comes back after its CR3.
             let mut cr4 = s.cr4 & !(CR4_SMAP | CR4_SMEP | CR4_PCIDE);
+            write_cr4(cr4 & !CR4_PGE);
+            write_cr3(pml4(0));
             if self.info.pge {
                 cr4 |= CR4_PGE;
             }
             write_cr4(cr4);
-            write_cr3(pml4(0));
 
             // SYSCALL/SYSRET: kernel CS 0x08 (SS 0x10); user SS 0x23, CS 0x2B.
             wrmsr(EFER, s.efer | 1);
@@ -111,16 +159,52 @@ impl Probe {
         Ok(())
     }
 
-    /// Gives the CPU back to the firmware.
-    pub(super) fn release(&mut self) {
+    /// Gives the CPU back to the firmware: page tables with every global
+    /// translation flushed, descriptor tables, segments, the task register
+    /// and the system-call registers. Interrupts come back last.
+    pub(super) fn release(&mut self) -> Handover {
+        let limit = if self.info.pdpe1gb { 512u64 << 30 } else { 4u64 << 30 };
+        let mut h = Handover { tr: self.saved.tr, tr_now: 0, ist_gates: None, tr_loaded: false };
         if !self.owned {
-            return;
+            return h;
         }
         unsafe {
             let s = &self.saved;
             write_cr3(pml4(0));
-            write_cr4(s.cr4);
+
+            // Read with the probe's identity map, which covers the
+            // firmware's tables if they lie below `limit`.
+            let (gdt_base, gdt_limit) = (s.gdtr.base, s.gdtr.limit as u64);
+            let (idt_base, idt_limit) = (s.idtr.base, s.idtr.limit as u64);
+            // Firmware interrupt gates that switch to an IST stack, which
+            // the CPU finds through the task register.
+            if idt_base + idt_limit < limit {
+                let mut n = 0u32;
+                for v in 0..(idt_limit + 1) / 16 {
+                    let lo = ((idt_base + 16 * v) as *const u64).read_volatile();
+                    if lo & (1 << 47) != 0 && (lo >> 32) & 7 != 0 {
+                        n += 1;
+                    }
+                }
+                h.ist_gates = Some(n);
+            }
+            // The firmware's TSS descriptor is marked busy since the
+            // firmware loaded it, and LTR needs it available. Clear the
+            // busy bit while the probe's writable identity map is active.
+            let sel = (s.tr & !7) as u64;
+            let tr_ok = s.tr != 0 && sel + 15 <= gdt_limit && gdt_base + sel + 16 <= limit;
+            if tr_ok {
+                let d = (gdt_base + sel) as *mut u64;
+                d.write_volatile(d.read_volatile() & !(1 << 41));
+            }
+
+            // Clearing PGE flushes every translation, the probe's global
+            // ones included, and keeps the probe's tables from adding
+            // global entries before the switch; the firmware's PGE comes
+            // back after its CR3.
+            write_cr4(s.cr4 & !CR4_PGE);
             write_cr3(s.cr3);
+            write_cr4(s.cr4);
             wrmsr(STAR, s.star);
             wrmsr(LSTAR, s.lstar);
             wrmsr(SFMASK, s.sfmask);
@@ -129,10 +213,16 @@ impl Probe {
             load_segments(s.cs, s.ss, s.ds);
             asm!("mov es, {0:x}", "mov fs, {1:x}", "mov gs, {2:x}",
                  in(reg) s.es, in(reg) s.fs, in(reg) s.gs, options(nostack));
+            if tr_ok {
+                asm!("ltr {0:x}", in(reg) s.tr, options(nostack));
+                h.tr_loaded = true;
+            }
             asm!("lidt [{}]", in(reg) &raw const s.idtr, options(nostack));
+            asm!("str {0:x}", out(reg) h.tr_now, options(nomem, nostack));
             interrupts_restore(s.rflags);
         }
         self.owned = false;
+        h
     }
 
     fn cr3_value(&self, space: usize) -> u64 {
@@ -164,7 +254,7 @@ impl Probe {
         unsafe { write_cr3(vals[0]) };
         let mut sink = 0u64;
         for o in out.iter_mut() {
-            let t0 = tsc();
+            let t0 = tsc_start();
             for _ in 0..per {
                 if switch {
                     cur ^= 1;

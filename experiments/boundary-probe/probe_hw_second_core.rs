@@ -1,6 +1,6 @@
 //! Second-processor discovery, ping-pong measurements and AP entry point.
 use super::takeover::{interrupts_off, interrupts_restore};
-use super::{bs, tsc, Probe, ProcessorInfo, Target};
+use super::{bs, tsc, tsc_start, FwError, Probe, ProcessorInfo, Target};
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -38,19 +38,23 @@ impl Probe {
         out
     }
 
-    /// Round trips of one cache line between this processor and `cpu`,
-    /// `per` round trips per sample.
-    pub fn pingpong(&mut self, cpu: usize, out: &mut [u32], per: usize) -> Result<(), &'static str> {
-        let Some(mp) = self.mp() else { return Err("no MP services") };
+    /// Request and reply between this processor and `cpu` over two cache
+    /// lines: this processor writes PING and waits for PONG; the other
+    /// waits for PING and writes PONG. `per` round trips per sample.
+    pub fn pingpong(&mut self, cpu: usize, out: &mut [u32], per: usize) -> Result<(), FwError> {
+        let Some(mp) = self.mp() else { return Err(FwError { what: "no MP services", status: 0 }) };
+        let b = bs(self.st);
         let mut event: *mut c_void = core::ptr::null_mut();
-        if (bs(self.st).create_event)(0, 8, core::ptr::null_mut(), core::ptr::null_mut(), &mut event) != 0 {
-            return Err("CreateEvent failed");
+        let s = (b.create_event)(0, 8, core::ptr::null_mut(), core::ptr::null_mut(), &mut event);
+        if s != 0 {
+            return Err(FwError { what: "CreateEvent failed", status: s });
         }
         PING.0.store(0, Ordering::SeqCst);
         PONG.0.store(0, Ordering::SeqCst);
         AP_STOP.store(false, Ordering::SeqCst);
         AP_STARTED.store(false, Ordering::SeqCst);
-        AP_DONE.store(false, Ordering::SeqCst);
+        // Nonblocking: the firmware signals `event` once `ap_main` has
+        // returned and the processor is free for the next call.
         let s = (mp.startup_this_ap)(
             mp,
             ap_main,
@@ -61,19 +65,21 @@ impl Probe {
             core::ptr::null_mut(),
         );
         if s != 0 {
-            return Err("StartupThisAP failed");
+            (b.close_event)(event);
+            return Err(FwError { what: "StartupThisAP failed", status: s });
         }
         let deadline = tsc() + self.info.tsc_hz;
         while !AP_STARTED.load(Ordering::Acquire) {
             if tsc() > deadline {
                 AP_STOP.store(true, Ordering::SeqCst);
-                return Err("processor did not start within 1 s");
+                self.wait_ap(event)?;
+                return Err(FwError { what: "processor did not start within 1 s", status: 0 });
             }
         }
         let flags = interrupts_off();
         let mut seq = 0u64;
         for o in out.iter_mut() {
-            let t0 = tsc();
+            let t0 = tsc_start();
             for _ in 0..per {
                 seq += 1;
                 PING.0.store(seq, Ordering::Release);
@@ -83,9 +89,29 @@ impl Probe {
         }
         interrupts_restore(flags);
         AP_STOP.store(true, Ordering::SeqCst);
+        self.wait_ap(event)
+    }
+
+    /// Waits up to 1 s, with interrupts on, for the firmware to signal that
+    /// the processor has returned, then closes the event. On a timeout the
+    /// event stays open, because the firmware may still signal it.
+    fn wait_ap(&self, event: *mut c_void) -> Result<(), FwError> {
+        const EFI_NOT_READY: usize = 0x8000_0000_0000_0006;
+        let b = bs(self.st);
         let deadline = tsc() + self.info.tsc_hz;
-        while !AP_DONE.load(Ordering::Acquire) && tsc() < deadline {}
-        Ok(())
+        loop {
+            match (b.check_event)(event) {
+                0 => {
+                    (b.close_event)(event);
+                    return Ok(());
+                }
+                EFI_NOT_READY => {}
+                s => return Err(FwError { what: "CheckEvent failed", status: s }),
+            }
+            if tsc() > deadline {
+                return Err(FwError { what: "processor did not return to the firmware within 1 s", status: 0 });
+            }
+        }
     }
 }
 
@@ -99,7 +125,6 @@ static PING: Line = Line(AtomicU64::new(0));
 static PONG: Line = Line(AtomicU64::new(0));
 static AP_STOP: AtomicBool = AtomicBool::new(false);
 static AP_STARTED: AtomicBool = AtomicBool::new(false);
-static AP_DONE: AtomicBool = AtomicBool::new(false);
 
 extern "efiapi" fn ap_main(_arg: *mut c_void) {
     AP_STARTED.store(true, Ordering::Release);
@@ -112,5 +137,4 @@ extern "efiapi" fn ap_main(_arg: *mut c_void) {
             break;
         }
     }
-    AP_DONE.store(true, Ordering::Release);
 }

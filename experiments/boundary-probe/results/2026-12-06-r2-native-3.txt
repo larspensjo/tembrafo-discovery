@@ -1,0 +1,40 @@
+== boundary probe native cross-check (Windows), experiments/boundary-probe ==
+tsc: 3393658660 Hz against QueryPerformanceCounter, 3 x 200 ms (spread 1360 Hz)
+lfence always dispatch serializing: false
+core masks: 0x3 0xc 0x30 0xc0 0x300 0xc00 0x3000 0xc000; home processor 2
+
+-- timer: empty interval, the start read then the end read --
+empty interval                     n=100000  per op ns: min 10.01 p50 20.03 p90 20.03 p99 20.03 p99.9 20.03 max 4398.20 mean 16.74 | p50 ticks/op 68.000
+
+-- calls in one address space, blocks of 1000 dependent calls --
+inlined body (loop alone)          n=2000    per op ns: min 0.91 p50 0.92 p90 0.92 p99 0.92 p99.9 0.92 max 4.22 mean 0.92 | p50 ticks/op 3.128
+direct call                        n=2000    per op ns: min 1.14 p50 1.14 p90 1.15 p99 1.15 p99.9 1.16 max 5.51 mean 1.15 | p50 ticks/op 3.876
+indirect call (fn pointer)         n=2000    per op ns: min 1.13 p50 1.13 p90 1.14 p99 1.14 p99.9 1.16 max 4.41 mean 1.13 | p50 ticks/op 3.842
+trait-object call                  n=2000    per op ns: min 1.35 p50 1.36 p90 1.36 p99 2.16 p99.9 2.84 max 5.55 mean 1.40 | p50 ticks/op 4.624
+indirect call to slot lookup       n=2000    per op ns: min 1.59 p50 1.59 p90 1.60 p99 1.60 p99.9 1.69 max 4.99 mean 1.59 | p50 ticks/op 5.406
+indirect call to cap check         n=2000    per op ns: min 2.20 p50 2.22 p90 2.23 p99 2.23 p99.9 5.23 max 6.03 mean 2.23 | p50 ticks/op 7.548
+
+-- the probe's system-call body through a pointer, blocks of 64, alternating --
+body block without check           n=2000    per op ns: min 1.56 p50 1.72 p90 1.72 p99 1.72 p99.9 1.87 max 3.44 mean 1.67 | p50 ticks/op 5.843
+body block with cap check          n=2000    per op ns: min 2.03 p50 2.03 p90 2.19 p99 2.19 p99.9 2.19 max 2.66 mean 2.11 | p50 ticks/op 6.906
+  paired difference                median pair diff +0.46 ns, mean diff +0.44 ns per op; check slower in 99.9% of pairs
+
+-- null system call: NtTestAlert --
+NtTestAlert                        n=100000  per op ns: min 300.56 p50 310.57 p90 310.57 p99 330.61 p99.9 440.82 max 4538.46 mean 312.32 | p50 ticks/op 1054.000
+NtTestAlert block                  n=2000    per op ns: min 291.32 p50 291.95 p90 292.57 p99 339.85 p99.9 361.14 max 378.36 mean 293.26 | p50 ticks/op 990.781
+
+-- cross-core request and reply: two cache lines, one written by each side; round trip --
+cpu 2 -> 3 (same core, other SMT thread) n=100000  per op ns: min 40.07 p50 50.09 p90 60.11 p99 70.13 p99.9 70.13 max 6361.86 mean 53.03 | p50 ticks/op 170.000
+cpu 2 -> 3 (same core, other SMT thread) block n=2000    per op ns: min 37.88 p50 39.60 p90 40.38 p99 41.17 p99.9 100.49 max 129.61 mean 39.87 | p50 ticks/op 134.406
+cpu 2 -> 4 (other core)            n=100000  per op ns: min 100.18 p50 100.18 p90 110.20 p99 110.20 p99.9 110.20 max 5339.95 mean 101.69 | p50 ticks/op 340.000
+cpu 2 -> 4 (other core) block      n=2000    per op ns: min 82.81 p50 83.90 p90 84.53 p99 87.50 p99.9 148.55 max 163.89 mean 84.35 | p50 ticks/op 284.750
+cpu 2 -> 8 (other core)            n=100000  per op ns: min 100.18 p50 110.20 p90 110.20 p99 110.20 p99.9 120.22 max 5450.16 mean 106.20 | p50 ticks/op 374.000
+cpu 2 -> 8 (other core) block      n=2000    per op ns: min 87.66 p50 87.97 p90 88.75 p99 89.69 p99.9 137.60 max 159.20 mean 88.44 | p50 ticks/op 298.562
+cpu 2 -> 12 (other core)           n=100000  per op ns: min 90.16 p50 110.20 p90 110.20 p99 120.22 p99.9 120.22 max 5790.80 mean 109.78 | p50 ticks/op 374.000
+cpu 2 -> 12 (other core) block     n=2000    per op ns: min 84.53 p50 91.73 p90 92.35 p99 97.21 p99.9 168.12 max 298.68 mean 92.33 | p50 ticks/op 311.312
+
+-- thread switch on one logical processor: event round trip (two switches) --
+same process (no CR3 change)       n=100000  per op ns: min 1713.19 p50 1743.25 p90 1753.27 p99 1843.43 p99.9 4568.52 max 87743.65 mean 1758.61 | p50 ticks/op 5916.000
+two processes (CR3 change)         n=100000  per op ns: min 1893.53 p50 1943.62 p90 1973.68 p99 2825.26 p99.9 5049.41 max 1416762.40 mean 1991.70 | p50 ticks/op 6596.000
+
+== done ==

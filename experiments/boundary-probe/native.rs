@@ -88,19 +88,47 @@ fn core_masks() -> Vec<usize> {
 // Time
 // ---------------------------------------------------------------------------
 
+// The same reads as the probe's (probe_hw.rs): RDTSC is not serializing,
+// LFENCE orders it where LFENCE is dispatch serializing, and without
+// `nomem` each read is a compiler barrier for memory accesses.
+
+/// Closes a timed interval: earlier instructions finish before the read.
 #[inline(always)]
 fn tsc() -> u64 {
     let (lo, hi): (u32, u32);
-    unsafe { std::arch::asm!("lfence", "rdtsc", out("eax") lo, out("edx") hi, options(nomem, nostack)) };
+    unsafe { std::arch::asm!("lfence", "rdtsc", out("eax") lo, out("edx") hi, options(nostack)) };
+    ((hi as u64) << 32) | lo as u64
+}
+
+/// Opens a timed interval: earlier instructions finish before the read,
+/// and later ones wait for it.
+#[inline(always)]
+fn tsc_start() -> u64 {
+    let (lo, hi): (u32, u32);
+    unsafe { std::arch::asm!("lfence", "rdtsc", "lfence", out("eax") lo, out("edx") hi, options(nostack)) };
     ((hi as u64) << 32) | lo as u64
 }
 
 struct Tsc;
 impl Clock for Tsc {
     #[inline(always)]
-    fn now() -> u64 {
+    fn start() -> u64 {
+        tsc_start()
+    }
+    #[inline(always)]
+    fn end() -> u64 {
         tsc()
     }
+}
+
+/// LFENCE always dispatch serializing: CPUID Fn8000_0021 EAX bit 2, or
+/// `None` where the leaf does not exist.
+fn lfence_always_serializing() -> Option<bool> {
+    use std::arch::x86_64::__cpuid;
+    if __cpuid(0x8000_0000).eax < 0x8000_0021 {
+        return None;
+    }
+    Some(__cpuid(0x8000_0021).eax & (1 << 2) != 0)
 }
 
 fn tsc_hz() -> (u64, u64) {
@@ -135,8 +163,9 @@ static PONG: Line = Line(AtomicU64::new(0));
 static STOP: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
 
-/// Round trips of one cache line between processors `a` and `b`, `per`
-/// round trips per sample.
+/// Request and reply between processors `a` and `b` over two cache lines:
+/// `a` writes PING and waits for PONG; `b` waits for PING and writes PONG.
+/// `per` round trips per sample.
 fn pingpong(a: usize, b: usize, out: &mut [u32], per: usize) {
     PING.0.store(0, Ordering::SeqCst);
     PONG.0.store(0, Ordering::SeqCst);
@@ -159,7 +188,7 @@ fn pingpong(a: usize, b: usize, out: &mut [u32], per: usize) {
     while !READY.load(Ordering::Acquire) {}
     let mut seq = 0u64;
     for o in out.iter_mut() {
-        let t0 = tsc();
+        let t0 = tsc_start();
         for _ in 0..per {
             seq += 1;
             PING.0.store(seq, Ordering::Release);
@@ -197,7 +226,7 @@ fn switch_round_trips(cpu: usize, out: &mut [u32], other_process: bool) {
     };
     pin(cpu);
     for o in out.iter_mut() {
-        let t0 = tsc();
+        let t0 = tsc_start();
         unsafe { SignalObjectAndWait(a, b, INFINITE, 0) };
         *o = (tsc() - t0) as u32;
     }
@@ -253,28 +282,36 @@ fn main() {
         return;
     }
 
-    // Logical processor 0 takes most interrupts; measure from processor 2.
-    let home = 2usize;
+    // Logical processor 0 takes most interrupts, so measure from the first
+    // logical processor of the second core (processor 2 with SMT on).
+    let masks = core_masks();
+    assert!(masks.len() >= 2 && masks.iter().all(|&m| m != 0), "need two cores");
+    let home = masks[1].trailing_zeros() as usize;
     pin(home);
     let (hz, spread) = tsc_hz();
-    let masks = core_masks();
     println!("== boundary probe native cross-check (Windows), experiments/boundary-probe ==");
     println!("tsc: {hz} Hz against QueryPerformanceCounter, 3 x 200 ms (spread {spread} Hz)");
+    let lfence = match lfence_always_serializing() {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "unknown (no CPUID leaf 0x80000021)",
+    };
+    println!("lfence always dispatch serializing: {lfence}");
     print!("core masks:");
     for m in &masks {
         print!(" {m:#x}");
     }
-    println!();
+    println!("; home processor {home}");
 
     let mut buf = vec![0u32; WARM + N];
 
-    println!("\n-- timer: two fenced TSC reads back to back --");
+    println!("\n-- timer: empty interval, the start read then the end read --");
     for o in buf.iter_mut() {
-        let t0 = tsc();
+        let t0 = tsc_start();
         let t1 = tsc();
         *o = (t1 - t0) as u32;
     }
-    line("fenced rdtsc pair", &mut buf[WARM..], 1, hz);
+    line("empty interval", &mut buf[WARM..], 1, hz);
 
     let mut table = [EMPTY_SLOT; SLOTS];
     fill_table(&mut table, tsc());
@@ -285,6 +322,7 @@ fn main() {
         (CallKind::Direct, "direct call"),
         (CallKind::Indirect, "indirect call (fn pointer)"),
         (CallKind::Dyn, "trait-object call"),
+        (CallKind::Lookup, "indirect call to slot lookup"),
         (CallKind::CapCheck, "indirect call to cap check"),
     ];
     for (kind, name) in kinds {
@@ -299,7 +337,7 @@ fn main() {
     let mut pairs = vec![0u32; 2 * BLOCKS];
     for (i, o) in pairs.iter_mut().enumerate() {
         let nr = (i & 1) as u64;
-        let t0 = tsc();
+        let t0 = tsc_start();
         for _ in 0..SYSCALL_BLOCK {
             sink = sink.wrapping_add(body(&table, nr, TEST_SLOT, TEST_RIGHTS));
         }
@@ -316,14 +354,14 @@ fn main() {
         std::mem::transmute(p)
     };
     for o in buf.iter_mut() {
-        let t0 = tsc();
+        let t0 = tsc_start();
         nt_test_alert();
         *o = (tsc() - t0) as u32;
     }
     line("NtTestAlert", &mut buf[WARM..], 1, hz);
     let mut blocks = vec![0u32; BLOCKS];
     for o in blocks.iter_mut() {
-        let t0 = tsc();
+        let t0 = tsc_start();
         for _ in 0..SYSCALL_BLOCK {
             nt_test_alert();
         }
@@ -331,8 +369,14 @@ fn main() {
     }
     line("NtTestAlert block", &mut blocks, SYSCALL_BLOCK, hz);
 
-    println!("\n-- cross-core message: one cache line, round trip (one way is about half) --");
-    let sibling = masks.iter().find(|m| *m & (1 << home) != 0).map(|m| (m & !(1 << home)).trailing_zeros() as usize);
+    println!("\n-- cross-core request and reply: two cache lines, one written by each side; round trip --");
+    // The other logical processor of the home core, if SMT gives it one.
+    let sibling = masks
+        .iter()
+        .find(|m| *m & (1 << home) != 0)
+        .map(|m| m & !(1 << home))
+        .filter(|&rest| rest != 0)
+        .map(|rest| rest.trailing_zeros() as usize);
     let others: Vec<usize> = masks
         .iter()
         .filter(|m| *m & (1 << home) == 0)
@@ -342,7 +386,7 @@ fn main() {
     if let Some(s) = sibling {
         targets.push((s, "same core, other SMT thread"));
     }
-    // Three other cores, skipping core 0 (logical processors 0 and 1).
+    // Three other cores, skipping core 0.
     for &o in others.iter().skip(1).step_by(2).take(3) {
         targets.push((o, "other core"));
     }

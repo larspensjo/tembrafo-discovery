@@ -28,10 +28,23 @@ $quoted = $qemuArgs | ForEach-Object { if ($_ -match ' ') { '"' + $_ + '"' } els
 $p = Start-Process -FilePath "$qemuDir\qemu-system-x86_64.exe" -ArgumentList $quoted `
     -NoNewWindow -PassThru -RedirectStandardError build\vm-stderr.txt
 $null = $p.Handle  # keeps the exit code readable after the process ends
-if (-not $p.WaitForExit($TimeoutSec * 1000)) {
+$timedOut = -not $p.WaitForExit($TimeoutSec * 1000)
+if ($timedOut) {
     $p.Kill()
-    Write-Output "killed after $TimeoutSec s"
+    $p.WaitForExit()  # the kill is asynchronous; wait until QEMU is gone
 }
-# isa-debug-exit: the probe writes 0x10, so QEMU exits with (0x10 << 1) | 1 = 33.
-Write-Output "qemu exit code $($p.ExitCode)"
 Get-Content build\vm-stderr.txt -ErrorAction SilentlyContinue
+# isa-debug-exit: QEMU exits with (code << 1) | 1. The probe writes 0x10
+# after a complete run (33) and 0x11 after an incomplete one (35); 7 and 9
+# mean an exception or a panic in the probe.
+if ($timedOut) {
+    Write-Output "FAILED: killed after $TimeoutSec s"
+    exit 1
+}
+if ($p.ExitCode -ne 33) {
+    $what = switch ($p.ExitCode) { 35 { 'incomplete run' } 7 { 'exception' } 9 { 'panic' } default { 'unexpected exit' } }
+    Write-Output "FAILED: qemu exit code $($p.ExitCode) ($what)"
+    exit 1
+}
+Write-Output "qemu exit code 33 (complete run)"
+exit 0

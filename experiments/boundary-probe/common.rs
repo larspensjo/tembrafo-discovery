@@ -79,6 +79,15 @@ pub fn cap_check(table: &[Slot], slot: u64, need: u64) -> u64 {
     s.object
 }
 
+/// The same lookup as `cap_check` without the kind and rights tests: index
+/// a slot and return its object. `cap_check` minus this is the cost of the
+/// tests alone.
+#[inline]
+pub fn cap_lookup(table: &[Slot], slot: u64, _need: u64) -> u64 {
+    let Some(s) = table.get(slot as usize) else { return ERR_SLOT };
+    s.object
+}
+
 /// The paired system call body. Call 0 returns without a check, call 1 runs
 /// the capability check; everything else on the path is shared.
 #[inline]
@@ -106,15 +115,21 @@ pub trait Component {
 pub struct Comp(pub u64);
 
 impl Component for Comp {
+    /// The same body as `component_call` and the inlined loop, so that the
+    /// call rows differ only in how the body is reached.
     #[inline(never)]
     fn call(&self, x: u64) -> u64 {
-        (x ^ self.0).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(7)
+        x.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(7)
     }
 }
 
 pub trait Clock {
-    /// Fenced time-stamp counter read.
-    fn now() -> u64;
+    /// Time-stamp counter read that opens a timed interval: earlier
+    /// instructions finish before the read, later ones wait for it.
+    fn start() -> u64;
+    /// Time-stamp counter read that closes a timed interval: earlier
+    /// instructions finish before the read.
+    fn end() -> u64;
 }
 
 pub const CALLS_PER_BLOCK: u64 = 1000;
@@ -126,6 +141,9 @@ pub enum CallKind {
     Direct,
     Indirect,
     Dyn,
+    /// An indirect call to the slot lookup alone, the baseline for
+    /// `CapCheck`: the same chain, index and load, without the tests.
+    Lookup,
     /// An indirect call to the capability check, as a component boundary
     /// that checks a capability in user space would make.
     CapCheck,
@@ -141,8 +159,9 @@ pub fn time_calls<C: Clock>(out: &mut [u32], kind: CallKind, table: &[Slot]) -> 
     let comp = Comp(black_box(3));
     let c = black_box(&comp as &dyn Component);
     let check = black_box(cap_check as fn(&[Slot], u64, u64) -> u64);
+    let lookup = black_box(cap_lookup as fn(&[Slot], u64, u64) -> u64);
     for o in out.iter_mut() {
-        let t0 = C::now();
+        let t0 = C::start();
         match kind {
             CallKind::Inline => {
                 for _ in 0..CALLS_PER_BLOCK {
@@ -164,6 +183,12 @@ pub fn time_calls<C: Clock>(out: &mut [u32], kind: CallKind, table: &[Slot]) -> 
                     x = c.call(x);
                 }
             }
+            CallKind::Lookup => {
+                for _ in 0..CALLS_PER_BLOCK {
+                    // The same chain as `CapCheck` below.
+                    x = lookup(table, TEST_SLOT + (x == 0) as u64, TEST_RIGHTS);
+                }
+            }
             CallKind::CapCheck => {
                 for _ in 0..CALLS_PER_BLOCK {
                     // The slot depends on the previous result (x is never
@@ -172,7 +197,7 @@ pub fn time_calls<C: Clock>(out: &mut [u32], kind: CallKind, table: &[Slot]) -> 
                 }
             }
         }
-        let t1 = C::now();
+        let t1 = C::end();
         *o = (t1 - t0) as u32;
     }
     x

@@ -1,6 +1,6 @@
 //! Firmware discovery, reporting and file output methods for `Probe`.
 use super::{
-    bs, common, cpuid, tsc, File, Info, LoadedImage, MpServices, Pcid, Probe, Saved,
+    bs, common, cpuid, lfence_always_serializing, tsc, File, Info, LoadedImage, MpServices, Pcid, Probe, Saved,
     SimpleFs, Slot, SystemTable, CAPS, LOADED_IMAGE_GUID, MP_SERVICES_GUID, REPORT,
     SIMPLE_FS_GUID,
 };
@@ -62,6 +62,7 @@ impl Probe {
                 invpcid: ebx7 & (1 << 10) != 0,
                 pge: edx1 & (1 << 13) != 0,
                 pdpe1gb: edx81 & (1 << 26) != 0,
+                lfence_serializing: lfence_always_serializing(),
                 tsc_hz: hz[1],
                 tsc_spread: hz[2] - hz[0],
                 cpus: 1,

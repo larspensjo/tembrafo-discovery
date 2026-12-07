@@ -183,23 +183,26 @@ cover the kernel's or walled apps' secrets.
 
 Later on 2026-12-06 the boundary probe ran. A small Rust UEFI kernel took
 one CPU in a QEMU guest under WHPX, and a Windows program cross-checked it
-on the same machine. A call into another component costs 1.1–1.6 ns. A
-system call round trip in the minimal kernel costs 20.4 ns, and a
-capability check adds about 0.6 ns to it. A round trip into another
-address space costs 182–205 ns with PCID off over eleven VM boots, and a
-cache-line round trip to another core 84–93 ns natively. Rows that miss
-the TLB vary between boots of the same binary (all of them up to 1.8
-times slower in two boots of eleven), and code placement alone moved one
-call row by 0.23 ns. Against a threshold and workload this
-session chose (1 % of a 1 µs request budget), only calls and the check fit
-on every request; system calls, address-space and cross-core round trips
-need batching. WHPX hides PCID, and both the guest and Windows (with
-virtualization-based security on) walk nested page tables, so the PCID and
-bare-metal TLB rows wait for a USB boot of the same image. The probe has no
-speculative-execution mitigations, so a hardened kernel's crossings cost
-more. The probe gives the wall side of the two-paths decision; the saving
-from the wall-less path also depends on how often the selected apps cross,
-which is unmeasured, and on R25.
+on the same machine. A review the same day fixed the probe's timer
+ordering, its firmware handover, its failure reporting and its call
+baselines, and the probe was measured again; block medians moved by about
+0.3 ns or less. Mean costs, in the guest: a call into another component
+1.13–1.40 ns, a system call round trip in the minimal kernel 20.7–21.6 ns,
+with a hot capability check adding 0.55–0.91 ns to it, and a round trip
+into another address space 183–216 ns with PCID off over seventeen VM
+boots. A request and reply over two cache lines to another core takes
+84–92 ns natively. Rows that switch address spaces vary between boots of
+the same binary (all of them up to 1.4 times slower in four boots of
+seventeen), and code placement alone moves call rows by 0.2–0.5 ns.
+Against a threshold and workload this session chose (1 % of a 1 µs
+request budget), only calls and the check fit on every request; system
+calls, address-space and cross-core round trips need batching. These are
+guest results: WHPX hides PCID, Windows itself runs under Hyper-V, no run
+varied virtualization or mitigations, and the probe has none. What bare
+metal, PCID and R25's mitigations change has to be measured. The probe
+gives the wall side of the two-paths decision; the saving from the
+wall-less path also depends on how often the selected apps cross, which
+is unmeasured, and on R25.
 [Probe results](experiments/boundary-probe/README.md) ·
 [Verdict](research/isolation/application.md#boundary-probe-r05-r06)
 
@@ -221,25 +224,24 @@ the documented weakness let one wall-less app read from another?
 The owner's
 [decision on two application paths](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
 waits for the boundary probe and R25. The probe has reported. It gives
-the cost of walls without mitigations: 20 ns per system call in a minimal
-kernel and 182–205 ns per round trip into another address space. R25 supplies
+the cost of walls without mitigations, in a guest: 21 ns per system call in
+a minimal kernel and 183–216 ns per round trip into another address space. R25 supplies
 the other half: what the mitigations add to each crossing on Zen 3, and
 whether the wall-less path can be confidential at all. Three candidates
 were compared:
 
 1. **R25, as above.** It is the remaining gate of the two-paths decision.
-   It also turns the probe's lower bounds into a hardened kernel's costs,
-   because the probe ran with no mitigations.
+   It also names the mitigations whose cost the probe would have to
+   measure, because the probe ran with none.
 2. **A bare-metal session on the workstation.** The owner boots the
    probe's `BOOTX64.EFI` from a USB stick with Secure Boot off, then a
    Linux live system for the device observation (I15). This settles the
    PCID and bare-metal TLB rows, and the FLR, ATS and IOMMU-group rows of
    the containment verdict. It needs the owner's time and a reboot of the
    shared host. It would also show whether the slow boots seen in the VM
-   occur without nested paging. PCID can only lower the 182–205 ns
-   address-space round trip,
-   which is already a per-batch boundary, so it would not change the
-   probe's verdict. It can run beside R25.
+   occur without nested paging. Whether bare metal and PCID change the
+   guest's verdict on address-space round trips is open until then. It
+   can run beside R25.
 3. **Crossing rates of the selected applications.** Count how many system
    calls and inter-process messages a game, a local-inference run and a
    build make per second, to turn the probe's costs into shares of their
@@ -343,8 +345,10 @@ the run, the owner confirms it and sets any threshold, as in the
   `BOOTX64.EFI` from a FAT USB stick with Secure Boot off; the probe
   writes `boundary-probe.txt` to the stick. In the same session he boots a
   Linux live system, without installing it, and records `lspci -vvv` and
-  `/sys/kernel/iommu_groups`. Verdict: the PCID rows and bare-metal TLB
-  refill costs replace the probe's upper bounds; state whether a round
+  `/sys/kernel/iommu_groups`. The USB boot also runs the probe's
+  task-register restore against a firmware that may use one. Verdict:
+  give the PCID rows and bare-metal TLB refill costs beside the guest's;
+  state whether a round
   trip into another address space is still a per-batch boundary at the
   1 % threshold. State which devices offer FLR and ATS, and whether the I225-V
   must share an ownership unit with the chipset's USB and SATA

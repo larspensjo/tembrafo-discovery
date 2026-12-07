@@ -554,64 +554,76 @@ second on one core (1 µs per request, so 10 ns). For any other rate, a
 crossing that costs c takes 1 % of a core at 0.01 / c per second
 ([table](../../experiments/boundary-probe/README.md#the-verdicts-threshold-and-workload)).
 
+The figures below come from the probe after a review on 2026-12-06 fixed
+its timer ordering, matched the bodies of the call rows and added a
+lookup baseline. Costs for the budget are means, the sustained cost;
+medians are the typical latency
+([results](../../experiments/boundary-probe/README.md#results-on-2026-12-06)).
+
 - **Calls and the capability check fit on every request.** A call into
-  another component in one address space costs 1.1–1.6 ns including a
-  small body, 0.2–0.7 ns over the inlined body; code placement alone
-  moved the trait-object call from 1.35 to 1.58 ns. The capability check
-  adds about 0.6 ns to a system call (paired median +0.62 ns in all eleven
-  VM boots; slower in 99.5 % or more of block pairs in ten of them, 85.8 %
-  in one noisy boot). Both are under 0.2 % of the budget. The VM and
-  Windows agree on these to within code-layout effects.
+  another component in one address space costs 1.13–1.40 ns with a small
+  body, about 0.2 ns over the inlined body; code placement alone moves
+  call rows by 0.2–0.5 ns. The kind and rights tests cost 0.3–0.6 ns over
+  the slot lookup alone, and the whole check adds +0.55 to +0.91 ns on
+  average to a system call (+0.78 ns median). That holds for one slot
+  that stays in the cache and a check that always succeeds. Both are
+  under 0.2 % of the budget.
 - **A system call needs batching at this rate.** The probe's minimal
-  `syscall`/`sysret` round trip costs 20.3–20.5 ns, 2 % of the budget:
-  cheap per request below about 490,000 requests per second per core,
-  and at a million it needs about three requests per crossing.
-  `int 0x80` costs 77 ns. Windows' null system call costs 292 ns.
+  `syscall`/`sysret` round trip costs 20.7–21.6 ns in the guest, about
+  2 % of the budget: cheap per request below about 460,000 requests per
+  second per core, and at a million it needs about three requests per
+  crossing. `int 0x80` costs 77 ns. Windows' null system call costs
+  293 ns.
 - **A round trip into another address space is a per-batch boundary.**
-  Two switches through the kernel cost 41.5 ns within one space and
-  182–205 ns between two spaces with PCID off, over eleven VM boots:
-  about 42 ns per CR3 load, plus refilling the touched translations.
-  That is 18–20 % of the budget, so about nineteen to twenty-one requests
-  per round trip at a million per second. Rows that miss the TLB vary
-  between boots: in two of eleven boots all of them were slower at once,
-  by up to 1.8 times
-  ([across eleven boots](../../experiments/boundary-probe/README.md#across-eleven-boots)).
-  Windows spends 210 ns more per event round trip between two processes
+  Two switches through the kernel cost 41.7–42.3 ns within one space and
+  182.9–215.6 ns between two spaces with PCID off, over seventeen VM
+  boots: about 42 ns per CR3 load, plus refilling the touched
+  translations. That is 18–22 % of the budget, so about nineteen to
+  twenty-two requests per round trip at a million per second. The two
+  spaces share their physical pages, so this is the cost for a small
+  working set. Rows that switch address spaces vary between boots: in
+  four of seventeen boots all of them were slower at once, by up to 1.4
+  times
+  ([across boots and builds](../../experiments/boundary-probe/README.md#across-boots-and-builds)).
+  Windows spends 200 ns more per event round trip between two processes
   than within one.
 - **A cross-core round trip is a per-batch boundary too.** Natively,
-  with pinned threads, one cache line goes to another core and back in
-  84–93 ns and to the SMT sibling in 38–39 ns. At a million requests per
-  second a waiting round trip needs about nine requests per crossing.
-  *Inference:* a design that posts work to another core without waiting
-  for each reply pays this as latency rather than CPU time.
+  with pinned threads, a request and reply over two cache lines, one
+  written by each core, takes 84–92 ns to another core and 40 ns to the
+  SMT sibling. At a million requests per second a waiting round trip
+  needs about nine requests per crossing. A single line passed back and
+  forth was not measured. *Inference:* a design that posts work to
+  another core without waiting for each reply pays this as latency rather
+  than CPU time.
 - **Not measured: PCID.** WHPX hides PCID from the guest, and Windows
   does not let a program load CR3. The probe's PCID rows run only on
   bare metal.
 
-**What the numbers are worth.** Calls, the check and the system-call
-instructions involve no hypervisor exit, so the VM numbers should hold
-for the Ryzen. The CR3 and TLB-refill rows are upper bounds, because both
-the guest and Windows (with virtualization-based security on) walk nested
-page tables on every TLB miss. All of them are also lower bounds for a
-hardened kernel: the probe has no speculative-execution mitigations at
-entry or on a switch, and R25 decides which ones Tembrafo needs. The
-cross-core result is the native one; in the VM the host places the vCPUs.
+**What the numbers are worth.** They are guest results: the probe ran
+under WHPX, and Windows itself runs under Hyper-V with
+virtualization-based security on. No run varied virtualization or
+mitigations in a matched comparison, so the figures are not bounds on
+bare metal in either direction, nor on a kernel with
+speculative-execution mitigations; R25 decides which mitigations
+Tembrafo needs, and their cost has to be measured. The cross-core result
+is the native one; in the VM the host places the vCPUs.
 
-**Verdict.** At the chosen threshold, only calls and capability checks
-are cheap enough to cross on every request at a million requests per
-second per core. A system call into a minimal kernel is cheap per request
-up to about half that rate. A round trip into another address space or
-to another core is a per-batch boundary at any rate above about
-49,000–55,000 (address space) or 110,000 (core) per second per core. The capability
-check is not where the cost of walls lies. A minimal system call costs
-about 33 times the check, and a round trip to another address space about
-300 times; the check adds about 3 % to the cheaper of the two.
+**Verdict.** At the chosen threshold, in this guest, only calls and
+capability checks are cheap enough to cross on every request at a
+million requests per second per core. A system call into a minimal kernel
+is cheap per request up to about half that rate. A round trip into
+another address space or to another core is a per-batch boundary at any
+rate above about 46,000–55,000 (address space) or 108,000–118,000 (core)
+per second per core. The capability check is not where the cost of walls
+lies. A minimal system call costs about 25 times the hot check, and a
+round trip to another address space about 240 times; the check adds
+about 4 % to the cheaper of the two.
 *Inference:* for the
 [two application paths](#option-d-two-application-paths), the probe
-gives the wall side of the comparison. A walled app pays about 20 ns per
-system call in a minimal kernel and about 180–200 ns per round trip to a
-service in another address space, before mitigations. The wall-less path
-would replace these with 1–2 ns calls. Whether that saving matters
+gives the wall side of the comparison. A walled app pays about 21 ns per
+system call in a minimal kernel and about 180–220 ns per round trip to a
+service in another address space, without mitigations, in this guest.
+The wall-less path would replace these with calls of about 1 ns. Whether that saving matters
 depends on how often the selected applications cross, which nobody has
 measured on this machine, and on what R25's mitigations add to each
 crossing. The probe alone therefore neither argues for nor against

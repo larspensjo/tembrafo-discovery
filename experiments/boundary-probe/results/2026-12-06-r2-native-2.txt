@@ -1,0 +1,40 @@
+== boundary probe native cross-check (Windows), experiments/boundary-probe ==
+tsc: 3393658490 Hz against QueryPerformanceCounter, 3 x 200 ms (spread 340 Hz)
+lfence always dispatch serializing: false
+core masks: 0x3 0xc 0x30 0xc0 0x300 0xc00 0x3000 0xc000; home processor 2
+
+-- timer: empty interval, the start read then the end read --
+empty interval                     n=100000  per op ns: min 10.01 p50 20.03 p90 20.03 p99 30.05 p99.9 110.20 max 1382.57 mean 18.78 | p50 ticks/op 68.000
+
+-- calls in one address space, blocks of 1000 dependent calls --
+inlined body (loop alone)          n=2000    per op ns: min 0.92 p50 0.93 p90 0.95 p99 1.05 p99.9 1.13 max 6.30 mean 0.94 | p50 ticks/op 3.162
+direct call                        n=2000    per op ns: min 1.16 p50 1.73 p90 1.82 p99 1.94 p99.9 3.60 max 9.61 mean 1.65 | p50 ticks/op 5.882
+indirect call (fn pointer)         n=2000    per op ns: min 1.15 p50 1.63 p90 1.79 p99 1.86 p99.9 2.23 max 12.42 mean 1.54 | p50 ticks/op 5.542
+trait-object call                  n=2000    per op ns: min 1.37 p50 2.02 p90 2.24 p99 2.42 p99.9 7.26 max 10.02 mean 1.98 | p50 ticks/op 6.868
+indirect call to slot lookup       n=2000    per op ns: min 1.60 p50 1.89 p90 2.12 p99 2.28 p99.9 2.36 max 9.34 mean 1.87 | p50 ticks/op 6.426
+indirect call to cap check         n=2000    per op ns: min 2.22 p50 3.12 p90 3.45 p99 3.66 p99.9 9.16 max 10.86 mean 3.04 | p50 ticks/op 10.608
+
+-- the probe's system-call body through a pointer, blocks of 64, alternating --
+body block without check           n=2000    per op ns: min 1.56 p50 2.66 p90 2.97 p99 3.13 p99.9 22.07 max 30.83 mean 2.56 | p50 ticks/op 9.031
+body block with cap check          n=2000    per op ns: min 2.03 p50 3.44 p90 3.75 p99 4.06 p99.9 21.44 max 28.80 mean 3.21 | p50 ticks/op 11.687
+  paired difference                median pair diff +0.62 ns, mean diff +0.65 ns per op; check slower in 98.3% of pairs
+
+-- null system call: NtTestAlert --
+NtTestAlert                        n=100000  per op ns: min 310.57 p50 350.65 p90 370.69 p99 541.00 p99.9 641.19 max 9016.81 mean 355.21 | p50 ticks/op 1190.000
+NtTestAlert block                  n=2000    per op ns: min 293.20 p50 334.53 p90 350.02 p99 443.32 p99.9 508.91 max 509.70 mean 335.25 | p50 ticks/op 1135.281
+
+-- cross-core request and reply: two cache lines, one written by each side; round trip --
+cpu 2 -> 3 (same core, other SMT thread) n=100000  per op ns: min 40.07 p50 50.09 p90 60.11 p99 70.13 p99.9 70.13 max 6431.99 mean 53.33 | p50 ticks/op 170.000
+cpu 2 -> 3 (same core, other SMT thread) block n=2000    per op ns: min 38.03 p50 40.07 p90 40.85 p99 41.79 p99.9 94.70 max 127.89 mean 40.29 | p50 ticks/op 136.000
+cpu 2 -> 4 (other core)            n=100000  per op ns: min 80.14 p50 110.20 p90 110.20 p99 120.22 p99.9 190.35 max 12132.62 mean 108.08 | p50 ticks/op 374.000
+cpu 2 -> 4 (other core) block      n=2000    per op ns: min 75.60 p50 87.35 p90 95.02 p99 119.28 p99.9 237.94 max 1186.58 mean 88.60 | p50 ticks/op 296.437
+cpu 2 -> 8 (other core)            n=100000  per op ns: min 80.14 p50 110.20 p90 120.22 p99 120.22 p99.9 230.42 max 8696.21 mean 113.07 | p50 ticks/op 374.000
+cpu 2 -> 8 (other core) block      n=2000    per op ns: min 80.93 p50 92.51 p90 98.93 p99 112.55 p99.9 249.37 max 308.85 mean 93.75 | p50 ticks/op 313.968
+cpu 2 -> 12 (other core)           n=100000  per op ns: min 80.14 p50 110.20 p90 120.22 p99 130.24 p99.9 200.37 max 8515.88 mean 115.49 | p50 ticks/op 374.000
+cpu 2 -> 12 (other core) block     n=2000    per op ns: min 79.99 p50 95.33 p90 97.21 p99 99.87 p99.9 239.50 max 352.37 mean 95.58 | p50 ticks/op 323.531
+
+-- thread switch on one logical processor: event round trip (two switches) --
+same process (no CR3 change)       n=100000  per op ns: min 1713.19 p50 1763.28 p90 2905.41 p99 3376.29 p99.9 5911.02 max 47218.06 mean 2020.13 | p50 ticks/op 5984.000
+two processes (CR3 change)         n=100000  per op ns: min 1903.55 p50 1963.66 p90 2254.20 p99 3817.11 p99.9 5921.04 max 1426240.15 mean 2104.94 | p50 ticks/op 6664.000
+
+== done ==

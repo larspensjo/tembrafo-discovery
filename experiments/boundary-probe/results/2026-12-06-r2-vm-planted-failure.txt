@@ -1,0 +1,14 @@
+== boundary probe (R05, R06), experiments/boundary-probe ==
+cpu: AMD Ryzen 7 5800X3D 8-Core Processor
+cpuid: family 0x19 model 0x21 stepping 2; hypervisor bit true vendor 'Microsoft Hv'
+features: invariant tsc false, rdtscp true, pcid false, invpcid true, pge true, 1 GiB pages true
+lfence always dispatch serializing: false
+tsc: 3393848040 Hz from 3 x 100 ms firmware Stall (spread 47600 Hz); logical processors 2
+
+-- cross-core request and reply: two cache lines, one written by each side; round trip --
+cpu 1 (other core)                 n=100000  per op ns: min 80.14 p50 110.19 p90 110.19 p99 120.21 p99.9 130.23 max 26948.76 mean 112.34 | p50 ticks/op 374.000
+cpu 1 (other core) block           n=2000    per op ns: min 90.94 p50 95.17 p90 96.58 p99 98.45 p99.9 235.58 max 395.55 mean 94.84 | p50 ticks/op 323.000
+probe did not take the CPU: PLANTED FAILURE (test, to be reverted)
+
+== incomplete: see the errors above ==
+boot volume is read-only; report only on the serial port

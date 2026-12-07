@@ -56,6 +56,9 @@ Observed 2026-12-06 for the [boundary probe](experiments/boundary-probe/README.m
 - The TSC runs at 3.3937 GHz against `QueryPerformanceCounter`. Successive
   TSC reads differ in steps of 34 ticks (10 ns), in a guest and in Windows
   alike.
+- CPUID Fn8000_0021 EAX bit 2, "LFENCE always dispatch serializing", is
+  clear in a guest and in Windows alike. Whether the hypervisor or Windows
+  enables dispatch-serializing LFENCE was not checked.
 - Windows numbers logical processors so that 2k and 2k+1 share a core.
 
 ```powershell
