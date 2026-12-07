@@ -138,8 +138,8 @@ boots the probe and succeeds only if the probe completes (QEMU exit 33).
 The same `BOOTX64.EFI` boots on bare metal from a FAT-formatted USB stick
 at `EFI\BOOT\BOOTX64.EFI`. There it prints to the screen and writes
 `boundary-probe.txt` to the stick. That boot needs Secure Boot off or the
-image enrolled, and it has not been done; see
-[the prepared boot](#bare-metal-boot-prepared-not-done).
+image enrolled; see
+[the bare-metal run](#bare-metal-run-on-2026-12-07).
 
 **Build identifiers.** Two builds of the same source differ only in the
 PE header's time stamp and the debug record, so a build is identified by
@@ -195,7 +195,7 @@ the slow state described [below](#across-boots-and-builds).
 | CR3 load alone, ring 0, PCID off | 42.0 ns (43.2 in boot 1); mean 42.3–43.7 | — | Guest |
 | Read k pages after the switch, k = 1 / 8 / 32 / 128 | 56.4–58.9 / 67.0 / 104.6–124.0 / 234.8–243.6 ns; slow boots 63.2–63.9 / 75.8 / 146.5–147.8 / 321.2–328.1 ns | — | Guest; varies between boots |
 | Read k pages without a switch, k = 1 / 8 / 32 / 128 | 1.9 / 4.4 / 12.5 / 65.1–65.7 ns | — | Guest; varies between batches (below) |
-| PCID on, keeping or flushing the TLB | not measured: WHPX hides PCID | — | — |
+| PCID on, keeping or flushing the TLB | not measured: WHPX hides PCID, and on bare metal the CPU reports none | — | — |
 | Cross-core request and reply, other core | 90.9–91.1 ns (98.6 in boot 2) | 83.7–91.9 ns over three cores; mean 84.4–92.4 (run 2: up to 95.6) | Native; VM checks the mechanism |
 | The same, SMT sibling | — | 39.6 ns; mean 39.9 (run 2: 40.1) | Native |
 | Windows null system call (`NtTestAlert`) | — | 291.95 ns; mean 292.8–293.3 (run 2: 334.5) | Production reference |
@@ -368,11 +368,13 @@ see the limits.
   speculative-execution mitigations. The two address spaces map the same
   physical code, stack and data pages, so the address-space rows describe
   that small working set, not a switch between processes with their own
-  memory. What PCID, bare metal or R25's mitigations change has to be
-  measured.
-- **PCID was not measured.** WHPX does not give the guest PCID, and
-  Windows does not let a user program load CR3. The PCID rows of the
-  probe run only where the CPU reports PCID: on bare metal.
+  memory. What R25's mitigations change has to be measured; the
+  [bare-metal run](#bare-metal-run-on-2026-12-07) gives one boot without
+  virtualization.
+- **PCID cannot be measured on this machine.** WHPX does not give the
+  guest PCID, Windows does not let a user program load CR3, and on bare
+  metal the CPU reports no PCID
+  ([bare-metal run](#bare-metal-run-on-2026-12-07)).
 - **Timer ordering not confirmed on this machine.** The fences order the
   TSC reads only if LFENCE is dispatch serializing, and the CPU does not
   report that it always is (see [what runs](#what-runs)). *Inference:*
@@ -396,9 +398,9 @@ see the limits.
   placement alone moves call rows by 0.2–0.5 ns
   ([across boots and builds](#across-boots-and-builds)). One boot or one
   build of a row is therefore not its value.
-- **The handover's restore path is partly untested.** QEMU's firmware had
-  no task register, so restoring a nonzero one has not run; a USB boot on
-  firmware that uses one would exercise it.
+- **The handover's restore path is partly untested.** Neither QEMU's firmware
+  nor the workstation's ASUS firmware had a task register, so restoring
+  a nonzero one has not run.
 - **The paths are minimal.** The probe's system call has no argument
   copying, no scheduler and no capability space walk beyond one table.
   Its thread switch saves six registers, not a full context. Its
@@ -409,45 +411,120 @@ see the limits.
   selected applications (games, local inference, builds) cross often
   enough for these costs to matter has not been measured.
 
-## Bare-metal boot (prepared, not done)
+## Bare-metal run on 2026-12-07
 
-What it would give: the PCID rows and bare-metal TLB refills, from the
-same `BOOTX64.EFI` booted from a USB stick on the workstation. The probe
-writes its own report and needs no network or disk. The boot is the
-owner's decision; it reboots the shared host, so the orchestration
-session first confirms that no lane has a run, a build or unsaved work.
+The owner booted the stick on the workstation at about 11:06 and the
+probe ran to `== done ==`. Its report is
+[`results/2026-12-07-baremetal-1.txt`](results/2026-12-07-baremetal-1.txt),
+copied unchanged from `PROBE` (written 11:06:40). The same session then
+booted Ubuntu 26.04.1 (Linux 7.0.0-30) from the stick and ran
+`collect.sh`; its output is in
+[`results/2026-12-07-linux-check/`](results/2026-12-07-linux-check/),
+with USB serial numbers, the NIC's MAC address and device serial number,
+and a filesystem UUID replaced by `<masked>`.
+One boot of one build, and other lanes' work was stopped by the reboot.
 
-**The stick** (prepared 2026-12-07): a Verbatim Store 'n' Go 64 GB, MBR,
-three partitions and about 20 GB left free.
+**Conditions.** Secure Boot off (`mokutil`), SMT on, no hypervisor
+(the CPUID hypervisor bit is clear). The firmware loaded microcode
+`0x0a201205`, which the probe ran on: Linux reports "Updated early from:
+0x0a201205" to `0x0a201211`, the TSA revision. The probe loads none,
+so its run had the older revision. The TSC runs at 3.394 GHz, as in the
+guest.
+
+**The CPU reports no PCID.** CPUID leaf 1 ECX bit 17 is clear on bare
+metal, and Linux, booted without `nopcid`, lists `invpcid` but not
+`pcid` in `/proc/cpuinfo`. So the probe skipped both PCID sections.
+*Observed:* on this workstation, with this firmware and microcode, a
+kernel cannot set `CR4.PCIDE`, and every CR3 load drops the non-global
+translations. The PCID-off rows are therefore the address-space cost
+this machine has, not a lower bound waiting for PCID. Why the 5800X3D
+reports INVPCID without PCID was not looked up in AMD's documentation.
+
+**Firmware handover.** The ASUS firmware, like QEMU's, had no task
+register (selector 0) and no interrupt gate using an IST stack. The
+restore path for a nonzero task register is still untested.
+
+| Boundary | Bare metal, one boot (median; mean) | Guest, six boots (from the table above) |
+| --- | --- | --- |
+| Indirect call to the capability check | 1.92 ns | 1.92–1.98 ns |
+| System call round trip, minimal kernel | 20.34 ns; mean 20.39 | 20.66 ns; mean 20.66–21.61 |
+| Same call with the capability check | 21.44 ns; paired difference +0.93 ns median, +1.01 ns mean, check slower in 100 % of pairs | 21.44 ns; +0.55 to +0.91 ns mean |
+| `int 0x80` + `iretq` round trip | 74.34 ns | 76.7–77.5 ns |
+| Thread switch round trip, same space | 41.47 ns; mean 41.55 | 41.5 ns |
+| Thread switch round trip, other space (PCID off) | 163.40 ns; mean 160.35 | 182.8–198.3 ns |
+| CR3 load alone, ring 0 | 41.9 ns | 42.0 ns |
+| Read k pages after the switch, k = 1 / 8 / 32 / 128 | 48.2 / 55.7 / 95.8 / 196.6 ns | 56.4–58.9 / 67.0 / 104.6–124.0 / 234.8–243.6 ns |
+| Read k pages without a switch, k = 1 / 8 / 32 / 128 | 1.9 / 4.4 / 12.5 / 65.7 ns | 1.9 / 4.4 / 12.5 / 65.1–65.7 ns |
+| Cross-core request and reply, other core (cpu 2) | 79.66 ns; mean 80.35 | native Windows 83.7–91.9 ns |
+| The same, SMT sibling (cpu 1) | 42.88 ns; mean 43.54 | native Windows 39.6 ns |
+
+Calls, the system call and the CR3 load itself match the guest. What
+differs is the refill after the switch: on bare metal, reading pages
+after a CR3 load costs about 20–40 ns less than in the guest's normal
+boots, and the address-space round trip is about 20–35 ns cheaper.
+*Inference:* the guest's extra cost is nested paging, which makes each
+TLB refill walk two sets of tables. One boot cannot show the
+boot-to-boot spread that the guest had (up to 1.4 times), so the
+bare-metal row is a single sample of it.
+
+**Against the yardstick** (1 % of a 1 µs request, the
+[threshold above](#the-verdicts-threshold-and-workload)): the
+address-space round trip at a mean of 160.35 ns is 16 % of the budget,
+breaks even at about 62,000 crossings per second per core, and needs
+about sixteen requests per crossing at a million requests per second.
+It stays a per-batch boundary. The system call (2.0 %) and the
+cross-core round trip (8.0 %) keep their earlier verdicts. All of this
+is without the mitigations R25 requires.
+
+**Device check (I15).** From `lspci -vvv` and `/sys/kernel/iommu_groups`
+under Linux, with the AMD IOMMU on and interrupt remapping enabled:
+
+| Device | IOMMU group | Shares it with | FLR | ATS / PASID |
+| --- | --- | --- | --- | --- |
+| WD_BLACK SN850 (`01:00.0`) | 14 | nothing | yes | no capability |
+| RTX 3070 Ti (`07:00.0`) | 16 | its HD Audio function `07:00.1` | yes | no capability |
+| Intel I225-V (`06:00.0`) | 15 | chipset USB `02:00.0`, chipset SATA `02:00.1`, the chipset switch's upstream port and three downstream ports | yes | no capability |
+| CPU USB controller (`09:00.3`) | 20 | nothing | — | — |
+
+The CPU root ports `00:01.1`, `00:01.2` and `00:03.1` have ACS with
+source validation, request and completion redirect, and upstream
+forwarding enabled. The B550 chipset's switch ports (`02:00.2`,
+`03:00.0`, `03:08.0`, `03:09.0`) have no ACS capability, so peer traffic
+between devices behind the chipset is not forced through the IOMMU, and
+Linux puts all of them in one group. *Observed:* the I225-V cannot get
+an ownership unit apart from the chipset's USB and SATA controllers on
+this board. Under Linux the stick sat on the CPU's own USB controller
+(`09:00.3`, bus 4, SuperSpeed), which is alone in group 20; a later OS
+booting from that port would not need the chipset group.
+
+### The boot checklist, as it ran
+
+1. Before the reboot: Secure Boot off, and the orchestration session's
+   all-clear.
+2. Reboot, press **F8** at the ASUS logo and pick
+   "UEFI: VerbatimSTORE N GO PMAP, Partition 1". The firmware lists one
+   entry per partition.
+3. The probe prints its report and writes `\boundary-probe.txt` to
+   `PROBE`, which takes a few seconds. When it returns, this firmware
+   opens BIOS Setup; it does not go on to the next boot entry. Leave
+   Setup without picking partition 1 again, or the report is
+   overwritten by a second run. On 2026-12-07 a second pick from Setup's
+   Boot Override went on to Windows and left the report unchanged.
+4. Reboot with F8, pick partition 2, "Try or Install Ubuntu", then
+   "Try". Open the `BACKUP` drive in the file manager so it mounts, then
+   `sudo bash /media/ubuntu/BACKUP/linux-check/collect.sh`. The live
+   system's clock runs on UTC, so the folder's name is an hour behind
+   the workstation's clock (`2026-12-07-103832` was written at 11:38:32).
+5. Back in Windows, copy `boundary-probe.txt` and the dated folder into
+   `results/`.
+
+**Stick layout** (prepared 2026-12-07): a Verbatim Store 'n' Go 64 GB,
+MBR, three partitions and about 20 GB left free, which the Ubuntu boot
+then took for a fourth.
 
 | # | Label | Size | Format | Holds |
 | --- | --- | --- | --- | --- |
 | 1 | `PROBE` | 1 GB | FAT32 | `EFI\BOOT\BOOTX64.EFI`, `.text` SHA-256 `c721282b…` (the review-fix build above); the report lands here |
 | 2 | `LINUXLIVE` | 8 GB | FAT32 | The files of `ubuntu-26.04.1-desktop-amd64.iso` (Linux 7.0), checked against the ISO's `md5sum.txt` |
 | 3 | `BACKUP` | 32 GB | NTFS | `linux-check\collect.sh` and its output folders; the owner's backups |
-
-**Checklist.**
-
-1. Before the reboot: Secure Boot off (Windows reported it off on
-   2026-12-06), and the orchestration session's all-clear.
-2. Reboot, press **F8** at the ASUS logo and pick the stick's entry for
-   partition 1 (the firmware is expected, not yet seen, to list one
-   entry per bootable partition).
-3. The probe prints its report on screen and writes
-   `\boundary-probe.txt` to `PROBE`, then returns to the firmware, which
-   goes on to the next boot entry. A hang: power off and on; the probe
-   writes nothing outside `PROBE`.
-4. For the device and CPU check, reboot with F8 again and pick partition
-   2, "Try or Install Ubuntu", then "Try". Open the `BACKUP` drive in the
-   file manager so it mounts, then in a terminal:
-   `sudo bash /media/ubuntu/BACKUP/linux-check/collect.sh`. It writes a
-   dated folder next to itself: PCI capabilities (`lspci -vvv`), IOMMU
-   groups, CPU flags and vulnerability status, the resctrl (L3 QoS)
-   interface, and the boot log.
-5. Back in Windows, copy `boundary-probe.txt` from `PROBE` and the dated
-   folder from `BACKUP` into `results/` here.
-
-The probe does not record the microcode revision. The Linux boot log's
-`microcode:` line shows the revision the firmware loaded, which is the
-one the probe ran on; Windows may load a newer one, so its figure does
-not stand for the probe's.
+| 4 | — | 18 GB | ext4 | Created by the Ubuntu live system during its first boot on 2026-12-07 in the free space (the partition table showed `sda4` at 6.7 s, mounted read-write at 11.5 s); *inference:* Ubuntu's persistence partition |

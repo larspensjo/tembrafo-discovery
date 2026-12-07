@@ -41,7 +41,12 @@ computer from this inventory.
 data partition. It is for bare-metal boots of experiments; its backups
 are second copies, because an experimental OS's own USB driver could
 damage the whole stick.
-[Layout and boot checklist](experiments/boundary-probe/README.md#bare-metal-boot-prepared-not-done)
+It booted the boundary probe and Ubuntu on 2026-12-07. Ubuntu's first
+boot made an 18 GB ext4 fourth partition in the unallocated space, so
+that space is no longer free. The ASUS
+firmware lists one entry per partition under F8 and opens Setup when an
+EFI program returns.
+[Layout, checklist and results](experiments/boundary-probe/README.md#bare-metal-run-on-2026-12-07)
 
 For a custom x86 guest, QEMU on Windows can use WHPX if the Windows
 Hypervisor Platform feature is enabled. QEMU was absent from PATH during the
@@ -139,9 +144,26 @@ location path gives its route from the root complex.
 Windows reported no `DEVPKEY_PciDevice` ATS, ACS or SR-IOV properties for
 any PCI device, and it does not expose the FLR capability bit. Whether the
 devices cache translations (ATS), whether the chipset ports isolate peer
-traffic (ACS), and which devices support FLR therefore remain unobserved.
-On the planned Linux setup, `lspci -vvv` and `/sys/kernel/iommu_groups`
-would show them. [Why they matter](research/isolation/device-recovery.md#amd-iommu-releasing-frames-and-fencing-a-device)
+traffic (ACS), and which devices support FLR were therefore observed from
+Linux instead.
+
+**Observed 2026-12-07 from Ubuntu 26.04.1 (Linux 7.0) on bare metal**
+(`lspci -vvv`, `/sys/kernel/iommu_groups`; AMD IOMMU on, interrupt
+remapping enabled). The SN850, the RTX 3070 Ti and the I225-V all
+advertise FLR, and none has an ATS or PASID capability. The CPU root
+ports have ACS; the B550 chipset's switch ports have none. Linux
+therefore gives the SN850 a group of its own (14), the GPU a group with
+its audio function (16), and puts the I225-V in one group (15) with the
+chipset's USB and SATA controllers and the switch's ports. The CPU's own
+USB controller (`09:00.3`) is alone in group 20.
+[Device table](experiments/boundary-probe/README.md#bare-metal-run-on-2026-12-07) ·
+[Why they matter](research/isolation/device-recovery.md#amd-iommu-releasing-frames-and-fencing-a-device)
+
+**CPU features on bare metal (2026-12-07).** The CPU reports no PCID
+(CPUID leaf 1 ECX bit 17 clear; Linux lists `invpcid` but not `pcid`).
+The firmware loads microcode `0x0a201205`; Linux updates it early to
+`0x0a201211`. L3 allocation (16 classes of service), memory bandwidth
+allocation and L3 monitoring are present (`resctrl`).
 
 ```powershell
 Get-PnpDevice -PresentOnly | Where-Object InstanceId -like 'PCI\*' | ForEach-Object {

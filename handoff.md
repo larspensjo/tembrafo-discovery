@@ -197,9 +197,12 @@ seventeen), and code placement alone moves call rows by 0.2–0.5 ns.
 Against a threshold and workload this session chose (1 % of a 1 µs
 request budget), only calls and the check fit on every request; system
 calls, address-space and cross-core round trips need batching. These are
-guest results: WHPX hides PCID, Windows itself runs under Hyper-V, no run
-varied virtualization or mitigations, and the probe has none. What bare
-metal, PCID and R25's mitigations change has to be measured. The probe
+guest results: Windows itself runs under Hyper-V, no run varied
+virtualization or mitigations, and the probe has none. One bare-metal
+boot on 2026-12-07 matched the guest except for the address-space round
+trip, 163 ns instead of 183–198 ns; the CPU reports no PCID, so that is
+this machine's switch cost. What R25's mitigations add has to be
+measured. The probe
 gives the wall side of the two-paths decision; the saving from the
 wall-less path also depends on how often the selected apps cross, which
 is unmeasured, and on R25.
@@ -278,8 +281,10 @@ Recommendation: the mitigation rows, run in the guest now and on bare
 metal with the USB stick. On 2026-12-07 the owner prepared a Verbatim
 64 GB stick with three partitions: the probe, an Ubuntu 26.04.1 live
 system and a backup partition that also holds the Linux collection
-script. Neither boot has run
-([stick and checklist](experiments/boundary-probe/README.md#bare-metal-boot-prepared-not-done)).
+script. Both boots ran that day with the current probe, before the
+mitigation rows exist. The CPU reports no PCID, so there are no PCID
+rows to take, and the firmware loads microcode `0x0a201205`, below the
+TSA revision ([results](experiments/boundary-probe/README.md#bare-metal-run-on-2026-12-07)).
 
 ### What is settled
 
@@ -308,14 +313,14 @@ script. Neither boot has run
 2. A guest run after the orchestration session's go. Report whether
    Hyper-V intercepts the MSR writes; if it does, the guest figures for
    IBPB and `SPEC_CTRL` are the hypervisor's, not the CPU's.
-3. The bare-metal run from the prepared stick, together with the PCID
-   rows and the Linux device check
-   ([checklist](experiments/boundary-probe/README.md#bare-metal-boot-prepared-not-done)).
-   The probe and Ubuntu sit on separate partitions, so neither erases
-   the other. Ask the owner beforehand whether to update the
-   firmware first: the probe loads no microcode, so without the TSA
-   microcode (at least `0x0a201211`) from the firmware, VERW is timed
-   without its clearing effect. Record the revision of every run.
+3. A bare-metal run of the mitigation rows from the stick
+   ([checklist](experiments/boundary-probe/README.md#the-boot-checklist-as-it-ran)).
+   Copy the new `BOOTX64.EFI` to `PROBE` and the earlier report off it
+   first. The firmware loaded `0x0a201205` on 2026-12-07, below the TSA
+   revision `0x0a201211`, and the probe loads no microcode, so VERW
+   would be timed without its clearing effect. Ask the owner beforehand
+   whether to update the firmware first. Record the revision of every
+   run.
 4. Results in the probe's README, and the verdict in the
    [security candidates](research/security/application.md) and the
    [probe verdict](research/isolation/application.md#boundary-probe-r05-r06):
@@ -379,27 +384,16 @@ merge or drop them. Experiment candidates end with a proposed verdict. Before
 the run, the owner confirms it and sets any threshold, as in the
 [local-inference conditions](research/local-inference/application.md#three-conclusions-to-reach).
 
-- **Bare-metal session on the workstation (R05, R06, I15).** Added on
-  2026-12-06; it merges the earlier Linux observation. The owner boots
-  the [boundary probe](experiments/boundary-probe/README.md)'s
-  `BOOTX64.EFI` from a FAT USB stick with Secure Boot off; the probe
-  writes `boundary-probe.txt` to the stick. In the same session he boots a
-  Linux live system, without installing it, and records `lspci -vvv` and
-  `/sys/kernel/iommu_groups`. The USB boot also runs the probe's
-  task-register restore against a firmware that may use one, and, once
-  written, the mitigation rows of the next step. The stick (Verbatim
-  64 GB) was prepared on 2026-12-07 with separate partitions for the
-  probe, Ubuntu 26.04.1 and backups, and a script that collects the
-  Linux facts
-  ([checklist](experiments/boundary-probe/README.md#bare-metal-boot-prepared-not-done)).
-  Verdict:
-  give the PCID rows and bare-metal TLB refill costs beside the guest's;
-  state whether a round
-  trip into another address space is still a per-batch boundary at the
-  1 % threshold. State which devices offer FLR and ATS, and whether the I225-V
-  must share an ownership unit with the chipset's USB and SATA
-  controllers; this settles the open capability rows of the
-  [containment verdict](research/isolation/application.md#driver-containment-and-recovery-i15-r08).
+- **Bare-metal session on the workstation (R05, R06, I15).** Done on
+  2026-12-07 with the current probe and Ubuntu 26.04.1. On bare metal a
+  round trip into another address space took 163 ns (mean 160 ns) and
+  stays a per-batch boundary at the 1 % threshold. The CPU reports no
+  PCID, so PCID rows cannot be taken. All three devices advertise FLR,
+  none has ATS, and the I225-V shares an IOMMU group with the chipset's
+  USB and SATA controllers
+  ([results](experiments/boundary-probe/README.md#bare-metal-run-on-2026-12-07)).
+  The firmware had no task register, so that restore path is still
+  untested. The mitigation rows' bare-metal run belongs to the next step.
 - **Crossing rates of the selected applications (R05, R06).** Added on
   2026-12-06. Count the system calls and inter-process messages per
   second that a game, a local-inference run and a build make, with

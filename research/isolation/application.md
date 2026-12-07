@@ -388,8 +388,13 @@ leaves the device's `EX` bit clear, so no exclusion range bypasses it.
 Separate domains also assume that each device is alone in its IOMMU group.
 Linux's VFIO treats the group as "the minimum granularity that must be used
 to ensure secure user access" ([device findings](device-recovery.md#amd-iommu-releasing-frames-and-fencing-a-device)).
-The workstation's groups are unobserved. The I225-V sits behind the chipset
-with a USB and a SATA controller, and the GPU has a second, audio function.
+On 2026-12-07 Linux on the workstation showed the groups. The SN850 is
+alone in its group, and the GPU shares one only with its own audio
+function. The I225-V shares one with the chipset's USB and SATA
+controllers, because the B550 chipset's switch ports have no ACS. All
+three devices advertise FLR, and none has an ATS or PASID capability, so
+keeping ATS disabled gives up nothing on these devices (*inference*)
+([device check](../../experiments/boundary-probe/README.md#bare-metal-run-on-2026-12-07)).
 *Inference:* devices that share a group are fenced and recovered together.
 Frame release still holds for the fenced group, but the two right-hand
 columns then describe the whole group rather than one function.
@@ -447,11 +452,14 @@ stronger recovery guarantee.
 
 Open items from this step:
 
-- **Unobserved capabilities.** On the Linux setup, observe ATS, ACS, FLR
-  and the IOMMU groups. The I225-V shares a chipset path with the USB and
-  SATA controllers, and the GPU has an audio function
-  ([topology](../../environment.md#pci-topology-and-dma-isolation)). The
-  groups decide whether a driver failure is contained to one device.
+- **Capabilities observed (2026-12-07).** FLR on all three devices, no
+  ATS or PASID, and the I225-V grouped with the chipset's USB and SATA
+  controllers ([topology](../../environment.md#pci-topology-and-dma-isolation)).
+  *Inference:* a NIC driver failure is contained to the chipset group,
+  not to the NIC, unless Tembrafo accepts peer traffic behind the
+  chipset, as the out-of-tree ACS override patch for Linux does; that
+  choice is open. Whether
+  each function completes an FLR during a failure is still unobserved.
 - **Strict invalidation cost.** Measure what invalidation costs on the
   workstation. On x86, Linux defaults to lazy invalidation, which lets
   devices reach unmapped memory for a time. *Inference:* long-lived
@@ -595,9 +603,14 @@ medians are the typical latency
   forth was not measured. *Inference:* a design that posts work to
   another core without waiting for each reply pays this as latency rather
   than CPU time.
-- **Not measured: PCID.** WHPX hides PCID from the guest, and Windows
-  does not let a program load CR3. The probe's PCID rows run only on
-  bare metal.
+- **No PCID on the workstation.** On bare metal on 2026-12-07 the CPU
+  reported no PCID, as Linux confirmed, so every CR3 load drops the
+  non-global translations. The bare-metal round trip into another
+  address space took 163 ns (mean 160 ns), about 20–35 ns less than in
+  the guest; calls, the system call and the CR3 load itself matched the
+  guest. At the threshold it breaks even at about 62,000 crossings per
+  second per core and stays a per-batch boundary
+  ([bare-metal run](../../experiments/boundary-probe/README.md#bare-metal-run-on-2026-12-07)).
 
 **What the numbers are worth.** They are guest results: the probe ran
 under WHPX, and Windows itself runs under Hyper-V with
@@ -636,9 +649,9 @@ building the wall-less path.
   Singularity's 2006 Athlon without tagged TLBs), what are the actual costs
   of a same-address-space call, a syscall round trip, an address-space
   switch with and without PCID, and a cross-core message? *Answered
-  2026-12-06 except PCID:* see the
-  [boundary probe verdict](#boundary-probe-r05-r06). PCID and bare-metal
-  TLB refills need a boot outside the hypervisor.
+  2026-12-06 in the guest and 2026-12-07 on bare metal:* see the
+  [boundary probe verdict](#boundary-probe-r05-r06). The 5800X3D reports
+  no PCID, so only the PCID-off switch exists on this machine.
 - **Capability-layer properties (R06):** Can a small Rust model of
   capability derivation, revocation and untyped memory be property-tested,
   distinguishing allocation past the watermark from whole-region reset,

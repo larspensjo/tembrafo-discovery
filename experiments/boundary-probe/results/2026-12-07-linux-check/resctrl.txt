@@ -1,0 +1,30 @@
+$ grep -o -w -E 'cat_l3|cdp_l3|mba|cqm[a-z_]*|rdt_a|pku|ospke|shstk|ibt' /proc/cpuinfo | sort | uniq -c
+     16 cat_l3
+     16 cdp_l3
+     16 cqm
+     16 cqm_llc
+     16 cqm_mbm_local
+     16 cqm_mbm_total
+     16 cqm_occup_llc
+     16 mba
+     16 ospke
+     16 pku
+     16 rdt_a
+
+resctrl mounted
+/sys/fs/resctrl/info/L3/bit_usage: 0=SSSSSSSSSSSSSSSS 
+/sys/fs/resctrl/info/L3/cbm_mask: ffff 
+/sys/fs/resctrl/info/L3/min_cbm_bits: 0 
+/sys/fs/resctrl/info/L3/num_closids: 16 
+/sys/fs/resctrl/info/L3/shareable_bits: 0 
+/sys/fs/resctrl/info/L3/sparse_masks: 1 
+/sys/fs/resctrl/info/L3_MON/max_threshold_occupancy: 2048 
+/sys/fs/resctrl/info/L3_MON/mbm_assign_mode: [default] 
+/sys/fs/resctrl/info/L3_MON/mon_features: llc_occupancy mbm_total_bytes mbm_local_bytes 
+/sys/fs/resctrl/info/L3_MON/num_rmids: 256 
+/sys/fs/resctrl/info/MB/bandwidth_gran: 1 
+/sys/fs/resctrl/info/MB/delay_linear: 0 
+/sys/fs/resctrl/info/MB/min_bandwidth: 0 
+/sys/fs/resctrl/info/MB/num_closids: 16 
+/sys/fs/resctrl/info/last_cmd_status: ok 
+schemata:     MB:0=2048     L3:0=ffff 
