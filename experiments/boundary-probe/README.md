@@ -5,7 +5,10 @@ into another component in the same address space, a system call round trip,
 an address-space switch with and without PCID, and a message between two
 cores through shared memory. Which of them can be crossed on every request,
 and which only once per batch? And what does one capability lookup and
-rights check add to the same system call?
+rights check add to the same system call? Since 2026-12-07 (R25): what do
+the Zen 3 mitigations that a kernel must apply between hostile
+applications add to a system call and to a round trip into another
+address space?
 
 The [handoff](../../handoff.md#next-step) asked for this step because the
 owner's
@@ -18,7 +21,7 @@ The verdict is in the
 
 ## What runs
 
-- `probe.rs`, `probe_hw.rs` and its four `probe_hw_*.rs` children form a small
+- `probe.rs`, `probe_hw.rs` and its five `probe_hw_*.rs` children form a small
   UEFI application. The firmware loads it, and it then takes one CPU over:
   its own GDT, TSS, interrupt table, page tables and `SYSCALL` registers, with
   interrupts off. It runs user code in ring 3 in two address spaces, A and B,
@@ -61,6 +64,44 @@ give the tails.
 | CR3 load | Ring 0, PCID off: load the other space's CR3, then read one word in each of k user pages (k = 0, 1, 8, 32, 128), against the same reads without the switch. Kernel pages are global, so only user translations are flushed. Blocks of 16. |
 | Cross-core request and reply | Two cache lines, `PING` and `PONG`, each 64-byte aligned. The measuring core writes a sequence number to `PING` and spins on `PONG`; the other core spins on `PING` and writes the number to `PONG`. One operation is the round trip. A single line passed back and forth was not measured. |
 | Windows rows | `NtTestAlert` as a null system call; an event round trip (`SignalObjectAndWait`) between two threads pinned to one logical processor, in one process or in two. |
+| Mitigation parts (R25) | Ring 0, blocks of 16, each operation one call to an assembly function: a bare `ret`; the system-call body returning with `ret` or through the safe-RET thunk; the SRSO untraining sequence; `verw` on the kernel data selector; the 32-call return fill; IBPB (`wrmsr` of bit 0 to `PRED_CMD`); IBPB with the fill; SBPB (bit 7); a `SPEC_CTRL` write alternating STIBP and SSBD on and off (no call; run only if the probe's check of exactly that value passed); and CPUID leaf 0, which is always a VM exit in a guest. |
+| Mitigated system call | Ring 3, blocks of 64, each variant alternating with the same path unmitigated (call 4). Call 5 adds VERW before `sysretq`; call 6 the safe-RET policy (untraining on entry, the kernel body returning through the thunk); call 7 IBPB with the fill on entry; call 8 is policy A, safe RET with VERW; call 9 policy B, IBPB on entry with VERW. Calls 4 to 14 are reached through a tree of four bit tests on the call number, so every variant takes the same four direct branches and no indirect one; their body is `a0 ^ a1` in assembly, as call 0's in Rust. |
+| Mitigated switch | Ring 3, the thread-switch round trip into the other space, blocks of 64, alternating with the unmitigated variant (call 10). Call 11: policy A plus IBPB with the fill before each CR3 load, the IBPB helper returning through the safe-RET thunk as Linux's `RET` does; call 12: policy B with the entry IBPB alone; call 13: policy B plus IBPB at the switch, as Linux does when its user-space IBPB is on; call 14: IBPB at the switch alone. Each switch returns its own call number, which thread B passes back. |
+
+The mitigation sequences copy Linux v7.3 (`c03c1a14`) as it runs on
+family 19h. On entry, Linux's safe-RET mode calls
+`srso_alias_untrain_ret` and makes every kernel function return jump to
+`srso_alias_return_thunk`; on Zen 3 it selects these *alias* variants
+(`arch/x86/kernel/cpu/bugs.c`, `srso_apply_mitigation`), whose untraining
+sequence sits at a 2 MiB boundary and whose safe return at the same
+address with bits 2, 8, 14 and 20 set, so that the two alias in the
+branch target buffer (`arch/x86/lib/retpoline.S`,
+`arch/x86/kernel/vmlinux.lds.S`). The firmware loads the probe at an
+address it does not control, so the probe writes the three sequences into
+a 4 MiB buffer at run time and patches its call sites to reach them with
+direct `call` and `jmp`, as Linux's alternatives do. IBPB is Linux's
+`write_ibpb` (`arch/x86/entry/entry.S`): the `PRED_CMD` write, then the
+32-call fill that Zen 3 needs because its IBPB leaves return predictions.
+Linux ends `write_ibpb` with `RET`, which under safe RET is a jump to
+the return thunk (`arch/x86/include/asm/linkage.h`), so policy A's switch
+uses a copy of it that returns through the thunk. In IBPB-on-entry mode
+Linux drops the untraining and the thunk. VERW is Linux's
+`CLEAR_CPU_BUFFERS`, the last instruction before `sysretq`
+(`arch/x86/entry/entry_64.S`). The probe's mitigated paths have no
+indirect branch, dispatch included, so retpolines would change nothing in
+them. The switch path's only function call is the IBPB helper, so there
+safe RET costs the untraining and one thunked return per switch.
+
+Before any timing, the probe reads the microcode patch level (MSR
+`0x8B`), reads `DE_CFG` (MSR `0xC0011029`), sets its bit 1 as Linux's
+`init_amd` does to make LFENCE dispatch serializing and reads it back,
+reads `SPEC_CTRL`, writes it with STIBP and SSBD set, reads it back and
+restores it, and tries IBPB and SBPB writes to `PRED_CMD`; a write that
+raises #GP is reported as refused and its rows are skipped. Linux takes
+an accepted SBPB write on bare-metal family 19h as the sign of the
+IBPB-extending microcode (`arch/x86/kernel/cpu/amd.c`). `release` puts
+`DE_CFG` back and reads it back; a refused write or a mismatch fails the
+handover, as below.
 
 The paired measurement alternates call 0 and call 1, and in block form
 alternates blocks of 64 calls of each, within one run. It reports each
@@ -93,7 +134,7 @@ counts as complete only if it did:
   with its code.
 - **Exit status.** The report ends with `== done ==` and the probe exits
   with code 0x10 (QEMU exit 33) only if every series ran and the handover
-  succeeded; otherwise it prints `== incomplete ==` and exits with 0x11
+  succeeded, `DE_CFG` included; otherwise it prints `== incomplete ==` and exits with 0x11
   (QEMU exit 35). `run-vm.ps1` waits for QEMU to end, also after a
   timeout, and succeeds only on exit 33. On 2026-12-06 a build with a
   planted takeover failure printed `incomplete`, QEMU exited with 35 and
@@ -125,8 +166,10 @@ guest firmware's 100 ms stall. Windows numbers logical processors so that
 
 ## Command
 
-From this directory in PowerShell. `build.ps1` refuses every `rustc` call
-below 5,000 MB of free memory, as the shared host requires. `run-vm.ps1`
+From this directory in PowerShell. `build.ps1` prints the host's free
+memory before every `rustc` call; until 2026-12-07 it refused to build
+below 5,000 MB, and since then, at the owner's word, it builds anyway and
+the figure is recorded. `run-vm.ps1`
 boots the probe and succeeds only if the probe completes (QEMU exit 33).
 
 ```powershell
@@ -155,8 +198,10 @@ llvm-objcopy --dump-section .text=build\text.bin build\esp\EFI\BOOT\BOOTX64.EFI 
 | --- | --- | --- |
 | Commit `c8665a3`, probe before the split of `probe_hw.rs` ("old") | `BOOTX64.EFI` | `f81512d0e68a99c3d9b97010d290b86a1e5f448624ab0dfa69a00ddeaab5f18e` |
 | Commit `a6090ba`, after the split ("new") | `BOOTX64.EFI` | `01eaaf60ad49bb064baf1cbdacf80beeb56c6e68c94e640e9e7ba62fdef62153` |
-| This revision, with the review fixes | `BOOTX64.EFI` | `c721282b9018d55f7d5cdedb05b08c3e8070c7d180123c29150cc62a7f991296` |
-| This revision, with the review fixes | `native.exe` | `0792fa170dc3d6171d352a448413ad42e9c830f0295248498272688b1f85d176` |
+| Commit `95ef8fb`, with the review fixes | `BOOTX64.EFI` | `c721282b9018d55f7d5cdedb05b08c3e8070c7d180123c29150cc62a7f991296` |
+| Commit `95ef8fb` and this revision (`native.rs` and `common.rs` unchanged) | `native.exe` | `0792fa170dc3d6171d352a448413ad42e9c830f0295248498272688b1f85d176` |
+| First mitigation build (R25), superseded: indirect dispatch, policy A's IBPB helper not thunked | `BOOTX64.EFI` | `edee75f715a5925fc68719c25bd8b44a6db191f7ed080e3de6d24532a2f66a88` |
+| This revision, mitigation rows with the review fixes | `BOOTX64.EFI` | `424e8205d9a4ec3cccb87b57cf6cd9d2852f64da38163fb8d22bd726614092b6` |
 
 The identifiers were computed from rebuilds on 2026-12-06 after the runs.
 The binaries that ran in the old/new comparison were not kept, so that
@@ -368,9 +413,10 @@ see the limits.
   speculative-execution mitigations. The two address spaces map the same
   physical code, stack and data pages, so the address-space rows describe
   that small working set, not a switch between processes with their own
-  memory. What R25's mitigations change has to be measured; the
+  memory. The [mitigation rows](#mitigation-rows-in-the-guest-2026-12-07-r25)
+  give what R25's mitigations add, in the guest; the
   [bare-metal run](#bare-metal-run-on-2026-12-07) gives one boot without
-  virtualization.
+  virtualization and without them.
 - **PCID cannot be measured on this machine.** WHPX does not give the
   guest PCID, Windows does not let a user program load CR3, and on bare
   metal the CPU reports no PCID
@@ -410,6 +456,187 @@ see the limits.
 - **The workload is a choice, not a measurement.** Whether the owner's
   selected applications (games, local inference, builds) cross often
   enough for these costs to matter has not been measured.
+
+## Mitigation rows in the guest, 2026-12-07 (R25)
+
+The question from the [R25 verdict](../../research/security/application.md#mitigation-measurement):
+what do the Zen 3 mitigations that a kernel must apply between hostile
+applications add to a system call and to a round trip into another
+address space? Which crossings still fit on every request, and how large
+must a batch be for the rest? Two policies are timed, both after Linux
+v7.3 on family 19h: **A**, safe RET (untraining on every entry, and the
+safe-RET thunk for every kernel function return); and **B**, IBPB with
+the return fill on every entry. Both add VERW before every return to
+user mode. At a switch between address spaces, A adds IBPB with the
+fill; for B the measurement plan also asks for that switch IBPB (call
+13), and call 12 times B with the entry IBPB alone. The rows are
+described under [what runs](#what-runs).
+
+Six boots of the build `424e8205…` (below) ran between 15:12:07 and
+15:12:40, with the orchestration session's go. Free memory was
+9,074–9,245 MB and the host's processor load 2–9 % before each boot; no
+`cargo` or `rustc` ran before or after any of them. The reports are in
+[`results/`](results/) (`2026-12-07-r4-vm-*`). Boots 1 and 2 ran the
+other-space switch block at 190 ns instead of 176–177 ns, the slow
+state described [above](#across-boots-and-builds); all six are kept.
+
+**Superseded first batch.** Six boots of an earlier build, `edee75f7…`,
+ran at 14:25:26–14:26:57 (`2026-12-07-r3-vm-*`, kept unchanged). A review
+the same day found two faults in it, both fixed in `424e8205…`: calls 4
+to 14 were reached through an indirect jump, which a hostile-domain
+kernel would have to protect with a retpoline, so the complete crossings
+left out that cost; and policy A's switch called `write_ibpb`, whose
+plain `ret` bypassed the thunk that Linux's `RET` jumps to. The fixed
+build reaches every variant through the same four direct branches, and
+policy A's IBPB helper returns through the thunk. The same review made
+the `SPEC_CTRL` check write the exact value the timed loop writes and
+made a failed `DE_CFG` restore fail the handover. The typical paired
+differences changed little: policy A's system call adds +23 to +24 ns in
+the typical boots of both batches, and the round trips moved by up to
+15 ns, except policy A's in boot 6 (+497 ns against +455 to +460). VERW
+now adds +1.4 to +1.6 ns at the median instead of 0 to +0.6 ns.
+
+**What the guest reports.** The microcode patch level reads
+`0xffffffff`: Hyper-V hides it. *Inference:* the guest runs on the
+host's microcode, which Windows reported as `0x0a201205` on 2026-12-07
+([lab inventory](../../environment.md#cpu-security-features-observed-2026-12-07)),
+below the TSA revision, so VERW here does not clear the TSA buffers.
+`DE_CFG` reads 0, and setting bit 1 is accepted but reads back 0, so the
+guest cannot make LFENCE serializing; it gets what the host set; the
+restore wrote 0 and read 0 back. `SPEC_CTRL` reads 0, accepts STIBP and
+SSBD (reads back `0x6`) and is restored to 0. IBPB is accepted; SBPB
+raises #GP. CPUID Fn8000_0008 EBX is `0x1102d005` (under Windows
+`0x3112d215`) and Fn8000_0021 EAX is 0.
+
+**Who executes the MSR writes is open.** A CPUID, which is always a VM
+exit and here is handled by QEMU in user space, takes 3,854–3,866 ns.
+IBPB takes about 182 ns over a bare call and a `SPEC_CTRL` write 51 ns.
+*Inference:* neither goes out to QEMU. Hyper-V could still handle them
+itself, at a cost these rows cannot tell apart from the hardware's. The
+182 ns fits the published 738–808 cycles per IBPB on other Zen 3 chips
+at this CPU's 4.5 GHz boost (164–180 ns). The bare-metal run will give
+the native cost under the microcode it records, and so the size of any
+guest/native difference; similar figures would fit either path, and a
+difference could also come from a change of microcode. Attributing the
+guest figures to interception needs independent evidence of the
+guest's execution path, such as a hypervisor exit trace.
+
+Parts, ring 0, six boots (median; mean). The bare call is included in
+each row; the third column subtracts it.
+
+| Part | Per operation | Over the bare call |
+| --- | --- | --- |
+| Bare call and `ret` | 1.87 ns; 1.82–1.92 | — |
+| Body returning with `ret` | 1.87 ns; 1.83–1.91 | 0 |
+| Body returning through the safe-RET thunk | 6.26 ns; 6.18–6.32 | +4.4 ns per kernel return |
+| SRSO untraining sequence (alias) | 18.8–22.5 ns; 20.0–21.9 | +17 to +21 ns per entry |
+| VERW (TSA microcode not loaded) | 2.50–3.75 ns; 2.72–3.77 | +0.6 to +1.9 ns |
+| Return fill, 32 calls | 27.5 ns; 27.8–27.9 | +25.7 ns |
+| IBPB | 180.3–184.7 ns; 183.3–193.8 | +178 to +183 ns |
+| IBPB and the fill (`write_ibpb`) | 203.5–216.0 ns; 203.1–220.7 | +202 to +214 ns |
+| `SPEC_CTRL` write, STIBP and SSBD toggled (no call) | 50.7 ns; 50.8–51.6 | — |
+| CPUID leaf 0, a VM exit to QEMU | 3,854–3,866 ns; 4,150–4,686 | — |
+
+Complete crossings, ring 3, blocks of 64. Each variant alternates with
+the unmitigated assembly path (call 4 or call 10) within one run, and
+"before" is that adjacent control, so the change is attributed to the
+mitigations alone. "Added" is the paired difference; the variant was
+slower in 99.8–100 % of pairs, except VERW alone.
+
+| Crossing | Added (median; mean) | Before (mean of the control) | After (median; mean) |
+| --- | --- | --- | --- |
+| System call + VERW on exit | +1.40 to +1.56 ns; +0.08 to +1.63 (slower in 61–100 % of pairs) | 20.4–24.8 ns | 21.9–22.1 ns; 22.1–24.9 |
+| System call + safe RET (one kernel return) | +23.3 to +26.9 ns; +22.4 to +26.9 | 20.4–30.8 ns | 43.8–57.3 ns; 42.9–57.6 |
+| System call + IBPB and fill on entry | +202 to +223 ns; +211 to +234 | 21.1–28.9 ns | 223–253 ns; 232–262 |
+| **System call, policy A**: safe RET + VERW | +23.2 to +28.0 ns; +21.7 to +28.4 | 20.7–30.7 ns | **43.0–58.4 ns; 42.4–59.1** |
+| **System call, policy B**: IBPB on entry + VERW | +203 to +228 ns; +209 to +242 | 21.2–28.3 ns | **223–257 ns; 230–270** |
+| Round trip + IBPB and fill at each switch only | +403 to +431 ns; +420 to +450 | 188–209 ns | 586–649 ns; 619–660 |
+| **Round trip, policy A** + IBPB at each switch | +451 to +497 ns; +470 to +508 | 186–207 ns | **629–714 ns; 666–709** |
+| **Round trip, policy B as planned**: IBPB on entry and at each switch | +817 to +819 ns; +841 to +892 | 181–210 ns | **995–1,009 ns; 1,022–1,102** |
+| Round trip, policy B reusing the entry IBPB (no switch IBPB) | +411 to +445 ns; +426 to +465 | 185–205 ns | 589–662 ns; 616–670 |
+
+In boot 5 both arms of the policy-A and safe-RET system-call pairs ran
+about 10 ns slower (control 29–31 ns), and the paired difference was
++27 to +28 ns instead of +23 to +24; the upper ends of those rows come
+from that boot.
+
+Derived from the tables:
+
+- **Safe RET is the cheap policy for system calls; IBPB is the cost of
+  switching.** Policy A roughly doubles the minimal system call (21 →
+  42–48 ns, 59 in boot 5); policy B makes it about eleven times dearer
+  (230–270 ns), because every entry pays an IBPB. Per entry, the
+  untraining costs 17–21 ns, and each kernel function return through the
+  thunk 4.4 ns. The probe's system call makes one kernel return; a real
+  kernel path makes many, so policy A's system call grows by about 4.4 ns
+  per return (*inference*, from the parts).
+- **A round trip into another address space costs about 3.5 times as
+  much with policy A** (186–207 → 666–709 ns mean) **and about 5.4 times
+  with policy B as planned** (181–210 → 1,022–1,102 ns), which pays four
+  IBPBs per round trip against A's two. With IBPB the barrier dominates
+  both.
+- **Reusing B's entry IBPB at the switch is a candidate optimization,
+  not an established equivalent.** Without the switch IBPB, B's round
+  trip costs 616–670 ns, close to A. In the probe's path no user code
+  runs between the entry IBPB and the CR3 load, but this run measures
+  only cost; that it protects as well as Linux's separate switch IBPB is
+  a separate claim that needs evidence.
+- **VERW costs 1–2 ns here, without its effect.** The measured VERW does
+  not clear the TSA buffers on this microcode (*inference*, above). What
+  it costs with `0x0a201211` is unmeasured.
+- **The parts add up.** Policy A's system call (+23–24 ns in the normal
+  boots) matches the untraining plus one thunk return; the IBPB system
+  call (+202–223 ns) matches `write_ibpb` (+202–214 ns) plus the probe's
+  own branches predicted afresh after the IBPB (*inference*).
+
+**Against the yardstick** (1 % of a 1 µs request, the
+[threshold above](#the-verdicts-threshold-and-workload)), from the means
+of the six boots, before against the adjacent unmitigated control. The
+smallest batch is the number of requests over which one crossing must be
+spread to stay at 10 ns per request.
+
+| Crossing (guest) | Before → after (mean) | Share of 1 µs after | Break-even rate per core after | Smallest batch at 10⁶/s, before → after |
+| --- | --- | --- | --- | --- |
+| System call, policy A | 20.7–30.7 → 42.4–59.1 ns | 4.2–5.9 % | 169,000–236,000/s | 3 → 5 (boot 5: 4 → 6) |
+| System call, policy B | 21.2–28.3 → 230–270 ns | 23–27 % | 37,000–43,000/s | 3 → 24–28 |
+| Round trip, policy A | 186–207 → 666–709 ns | 67–71 % | 14,100–15,000/s | 19–21 → 67–71 |
+| Round trip, policy B as planned | 181–210 → 1,022–1,102 ns | 102–110 % | 9,100–9,800/s | 19–22 → 103–111 |
+| Round trip, policy B reusing the entry IBPB (candidate) | 185–205 → 616–670 ns | 62–67 % | 14,900–16,200/s | 19–21 → 62–67 |
+
+The Rust-dispatcher system call (`syscall block without check`, a
+different implementation of the same call) took 19.3–19.6 ns, a batch of
+two; the assembly control costs 1–3 ns more at the median, which its
+tree of four branches fits (*inference*).
+
+No mitigated crossing fits on every request at a million requests per
+second. With policy A a system call needs a batch of five requests, and
+a round trip to a service in another address space about seventy;
+policy B as planned needs about a hundred and ten per round trip.
+
+**Effect on the old rows.** The system-call block without the check took
+19.3 ns (mean 19.3–19.6) against 20.66 ns before the mitigation rows
+were added, with the cap-check difference at +0.62 ns median as before.
+*Inference:* code placement, as [before](#across-boots-and-builds). The
+other-space switch block took 175.8–190.0 ns, within the earlier range.
+
+**Limits of these rows.**
+
+- Guest only. Who executes the MSR writes is open (above), and the round
+  trip carries the guest's nested-paging refill, which bare metal did
+  not have ([bare-metal run](#bare-metal-run-on-2026-12-07)).
+- VERW ran without the TSA microcode, and whether this microcode's IBPB
+  also flushes return-address predictions against Inception is unknown,
+  so the IBPB cost may differ under newer microcode.
+- The probe's paths are minimal: one kernel function return per system
+  call and one (the IBPB helper's) per switch, no indirect branches, so
+  no retpolines. A real kernel's safe-RET cost scales with its returns,
+  and every branch predicted afresh after an IBPB costs more on a longer
+  path.
+- STIBP and SSBD were timed only as a `SPEC_CTRL` write; no row runs with
+  them set, and the SMT cases (SQUIP) are handled by not sharing a core.
+- The rows assume hostile domains may follow each other on a core without
+  a cache flush, as the R25 verdict does until the owner answers the
+  [threat-model question](../../research/security/application.md#threat-model-question-for-the-synthesis).
 
 ## Bare-metal run on 2026-12-07
 

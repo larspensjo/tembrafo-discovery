@@ -239,11 +239,43 @@ on other Ampere and Ada GeForce cards.
 [Findings](research/security/research.md) ·
 [Verdict](research/security/application.md#shared-hardware-leaks-on-the-workstation-r25-r26-i19)
 
+Later on 2026-12-07 the boundary probe gained mitigation rows. Its
+mitigated paths copy Linux v7.3 on Zen 3, including the alias thunks for
+safe RET, which the probe places at run time. The owner's review the same
+day found that the first build reached its variants through an indirect
+jump and let policy A's IBPB helper return without the thunk; six boots
+of the fixed build replaced the first six, which are kept as superseded.
+Two policies were timed, each with VERW on exit, against the same path
+unmitigated in the same run. With safe RET (policy A) the minimal system
+call rose from 21–31 to 42–59 ns (mean). With IBPB on every entry
+(policy B) it rose to 230–270 ns. A round trip into another address space
+rose from about 190 to 666–709 ns with policy A and IBPB at each switch,
+and to 1,022–1,102 ns with policy B and IBPB at each switch as planned;
+reusing B's entry IBPB at the switch would cost 616–670 ns, a candidate
+whose protection is not established. At the 10 ns yardstick, a policy-A
+system call needs a batch of five requests instead of three and a round
+trip about seventy. VERW cost 1–2 ns, but the guest runs the host's
+microcode, which lacks the TSA fix. Hyper-V hides the microcode
+revision, ignores the probe's `DE_CFG` write and may execute the MSR
+writes itself. For the bare-metal run the owner chose on 2026-12-07 that
+the probe loads the TSA microcode itself.
+[Mitigation rows](experiments/boundary-probe/README.md#mitigation-rows-in-the-guest-2026-12-07-r25) ·
+[Verdict](research/security/application.md#mitigation-verdict-guest)
+
 ## Next step
 
 **Time the required mitigations at the boundaries (R25, I19, R05, R06).**
-*Proposed on 2026-12-07 by the session that ran R25. The owner confirms
-it or picks another candidate. A VM run needs the Project orchestration
+*Proposed on 2026-12-07 by the session that ran R25 and taken up the
+same day. Items 1, 2 and 4 are done for the guest, with the review fixes
+of that day. On item 3 the owner answered "A" at 15:10: the probe loads
+`0x0a201211` itself, for that boot only, under three conditions the
+orchestration session set
+([answer and conditions](research/security/application.md#open-owner-questions)).
+Next: check whether the Ubuntu image on the stick holds AMD's family-19h
+microcode file (if not, ask before any download), write the loader, test
+its parsing and refusal path in the guest, then the bare-metal boot,
+which needs the owner's word and the orchestration session's all-clear.
+Item 5 follows the bare-metal run. A VM run needs the orchestration
 session's go.*
 
 Question: on the workstation's Ryzen 7 5800X3D, what do the Zen 3
@@ -307,7 +339,7 @@ TSA revision ([results](experiments/boundary-probe/README.md#bare-metal-run-on-2
 ### What the step should produce
 
 1. The rows of the
-   [proposed measurement](research/security/application.md#proposed-measurement-not-run),
+   [proposed measurement](research/security/application.md#mitigation-measurement),
    paired like the capability check, keeping `unsafe` in the probe's
    marked hardware files.
 2. A guest run after the orchestration session's go. Report whether
@@ -318,9 +350,9 @@ TSA revision ([results](experiments/boundary-probe/README.md#bare-metal-run-on-2
    Copy the new `BOOTX64.EFI` to `PROBE` and the earlier report off it
    first. The firmware loaded `0x0a201205` on 2026-12-07, below the TSA
    revision `0x0a201211`, and the probe loads no microcode, so VERW
-   would be timed without its clearing effect. Ask the owner beforehand
-   whether to update the firmware first. Record the revision of every
-   run.
+   would be timed without its clearing effect. The owner chose on
+   2026-12-07 that the probe loads the microcode itself (status above).
+   Record the revision of every run.
 4. Results in the probe's README, and the verdict in the
    [security candidates](research/security/application.md) and the
    [probe verdict](research/isolation/application.md#boundary-probe-r05-r06):
@@ -350,14 +382,18 @@ The owner runs this repository's sessions on a shared host with little free
 memory, coordinated by the Project orchestration session.
 
 - **Builds.** Single-file `rustc` builds only, never cargo, one at a time.
-  Each build must refuse to start below 5,000 MB of free memory. On
-  2026-12-06 the owner ruled that these builds may run at any time, even
-  while another lane has a Codex round or a compile running. As relayed
-  by the orchestration session, his words were: "my-os-research only builds small minor
-  applications. These should be allowed any time." In that session's
-  reading, the rule covers only those builds. Cargo, a VM or a Codex
-  round still need that session's go. When free memory dips below the
-  limit, wait for it to recover.
+  On 2026-12-06 the owner ruled that these builds may run at any time,
+  even while another lane has a Codex round or a compile running. As
+  relayed by the orchestration session, his words were: "my-os-research
+  only builds small minor applications. These should be allowed any
+  time." Cargo, a VM or a Codex round still need that session's go.
+- **Low memory.** Do not pause or refuse a build or an approved VM boot
+  for low free memory. On 2026-12-07 the owner said, as relayed by the
+  orchestration session: "Please don't do that. Try to continue anyway.
+  It is fine if applications are paged." Read free memory before each
+  build or boot and record it with the results, so a measurement taken
+  while the host was paging can be seen as such. The 5,000 MB refusal
+  in earlier build recipes is history, not a rule.
 - **AMD IOMMU specification.** The owner's copy of rev. 3.05 is at
   `%USERPROFILE%\Downloads\48882-3.05.pdf`, because AMD's site refuses
   automated downloads. The owner permitted reading that one file in place.

@@ -612,14 +612,26 @@ medians are the typical latency
   second per core and stays a per-batch boundary
   ([bare-metal run](../../experiments/boundary-probe/README.md#bare-metal-run-on-2026-12-07)).
 
+- **With the Zen 3 mitigations, nothing but calls fits on every
+  request.** On 2026-12-07 the probe timed the mitigations R25 requires,
+  in the guest. With safe RET and VERW (policy A) a system call costs
+  42–59 ns (mean), against 21–31 ns for the same path unmitigated, so at
+  a million requests per second its batch grows from three requests to
+  five. With IBPB and its return fill at each switch, a round trip into
+  another address space costs 666–709 ns, a batch of about seventy, or
+  about 15,000 crossings per second per core. Policy B (IBPB on every
+  entry) costs 230–270 ns per system call and, with the switch IBPB the
+  plan asks for, 1,022–1,102 ns per round trip. VERW ran without the TSA
+  microcode, and the bare-metal run is pending
+  ([mitigation rows](../../experiments/boundary-probe/README.md#mitigation-rows-in-the-guest-2026-12-07-r25),
+  [R25 verdict](../security/application.md#mitigation-verdict-guest)).
+
 **What the numbers are worth.** They are guest results: the probe ran
 under WHPX, and Windows itself runs under Hyper-V with
-virtualization-based security on. No run varied virtualization or
-mitigations in a matched comparison, so the figures are not bounds on
-bare metal in either direction, nor on a kernel with
-speculative-execution mitigations; R25 decides which mitigations
-Tembrafo needs, and their cost has to be measured. The cross-core result
-is the native one; in the VM the host places the vCPUs.
+virtualization-based security on. The bare-metal boot of 2026-12-07 ran
+without mitigations, and the mitigated rows have so far run only in the
+guest, where Hyper-V may execute the MSR writes itself. The cross-core
+result is the native one; in the VM the host places the vCPUs.
 
 **Verdict.** At the chosen threshold, in this guest, only calls and
 capability checks are cheap enough to cross on every request at a
@@ -633,14 +645,16 @@ round trip to another address space about 240 times; the check adds
 about 4 % to the cheaper of the two.
 *Inference:* for the
 [two application paths](#option-d-two-application-paths), the probe
-gives the wall side of the comparison. A walled app pays about 21 ns per
-system call in a minimal kernel and about 180–220 ns per round trip to a
-service in another address space, without mitigations, in this guest.
-The wall-less path would replace these with calls of about 1 ns. Whether that saving matters
-depends on how often the selected applications cross, which nobody has
-measured on this machine, and on what R25's mitigations add to each
-crossing. The probe alone therefore neither argues for nor against
-building the wall-less path.
+gives the wall side of the comparison. With the mitigations a hostile
+domain needs on Zen 3 (policy A), a walled app pays about 42–59 ns per
+system call in a minimal kernel and about 670–710 ns per round trip to a
+service in another address space, in this guest; without them it paid
+about 21–31 and 186–207 ns. The wall-less path would replace these with calls of
+about 1 ns. Whether that saving matters depends on how often the
+selected applications cross, which nobody has measured on this machine.
+The probe alone therefore neither argues for nor against building the
+wall-less path, but the mitigations make the saving per crossing about
+three times larger for round trips.
 
 ## Open questions for the next steps
 

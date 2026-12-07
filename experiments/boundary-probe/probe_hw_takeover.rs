@@ -22,17 +22,21 @@ pub(super) struct Handover {
     /// firmware's interrupt table lies outside the probe's identity map.
     ist_gates: Option<u32>,
     tr_loaded: bool,
+    /// `DE_CFG` restored and read back: `None` if the probe left it
+    /// unchanged.
+    de_cfg: Option<bool>,
 }
 
 impl Handover {
     /// The firmware has its own task register back, or it had none and no
     /// interrupt gate of its needs one.
     pub(super) fn ok(&self) -> bool {
-        if self.tr != 0 {
+        let tr = if self.tr != 0 {
             self.tr_loaded && self.tr_now == self.tr
         } else {
             self.ist_gates == Some(0)
-        }
+        };
+        tr && self.de_cfg != Some(false)
     }
 }
 
@@ -48,6 +52,11 @@ impl fmt::Display for Handover {
         match self.ist_gates {
             Some(n) => write!(f, "; firmware interrupt gates using an IST stack: {}", n)?,
             None => write!(f, "; firmware interrupt table not readable")?,
+        }
+        match self.de_cfg {
+            None => write!(f, "; DE_CFG not changed by the probe")?,
+            Some(true) => write!(f, "; DE_CFG restored and read back")?,
+            Some(false) => write!(f, "; DE_CFG NOT restored (write refused or read-back mismatch)")?,
         }
         write!(f, "; global translations flushed")
     }
@@ -164,10 +173,12 @@ impl Probe {
     /// and the system-call registers. Interrupts come back last.
     pub(super) fn release(&mut self) -> Handover {
         let limit = if self.info.pdpe1gb { 512u64 << 30 } else { 4u64 << 30 };
-        let mut h = Handover { tr: self.saved.tr, tr_now: 0, ist_gates: None, tr_loaded: false };
+        let mut h = Handover { tr: self.saved.tr, tr_now: 0, ist_gates: None, tr_loaded: false, de_cfg: None };
         if !self.owned {
             return h;
         }
+        // Needs the probe's interrupt table, for a #GP-safe MSR write.
+        h.de_cfg = self.restore_mitigations();
         unsafe {
             let s = &self.saved;
             write_cr3(pml4(0));
@@ -271,9 +282,16 @@ impl Probe {
         unsafe { write_cr3(pml4(0)) };
     }
 
-    /// Runs the user program in `mode` for `out.len()` samples.
+    /// Runs the user program in `mode` for `out.len()` samples; the paired
+    /// modes alternate system calls 0 and 1.
     pub fn user_run(&mut self, mode: UserMode, space: Space, out: &mut [u32]) {
+        self.user_run_calls(mode, space, (0, 1), out);
+    }
+
+    /// As `user_run`, with the two calls the paired modes alternate.
+    pub fn user_run_calls(&mut self, mode: UserMode, space: Space, calls: (u8, u8), out: &mut [u32]) {
         let n = out.len().min(MAX_SAMPLES);
+        let arg = mode as u64 | (calls.0 as u64) << 8 | (calls.1 as u64) << 16;
         unsafe {
             probe_cur = 0;
             probe_thread_rsp = [USER_STACK_A, USER_STACK_B];
@@ -283,7 +301,7 @@ impl Probe {
                 Space::Two => [self.cr3_value(0), self.cr3_value(1)],
             };
             write_cr3(if space == Space::Two { self.cr3_value(0) } else { pml4(0) });
-            probe_enter_user(mode as u64, n as u64, USER_DATA, USER_BASE, USER_STACK_A);
+            probe_enter_user(arg, n as u64, USER_DATA, USER_BASE, USER_STACK_A);
             write_cr3(pml4(0));
             let data = &*((&raw const UDATA) as *const [u32; 256 * 1024]);
             out[..n].copy_from_slice(&data[..n]);

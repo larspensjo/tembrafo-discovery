@@ -1,0 +1,118 @@
+== boundary probe (R05, R06), experiments/boundary-probe ==
+cpu: AMD Ryzen 7 5800X3D 8-Core Processor
+cpuid: family 0x19 model 0x21 stepping 2; hypervisor bit true vendor 'Microsoft Hv'
+features: invariant tsc false, rdtscp true, pcid false, invpcid true, pge true, 1 GiB pages true
+lfence always dispatch serializing: false
+tsc: 3393885100 Hz from 3 x 100 ms firmware Stall (spread 146020 Hz); logical processors 2
+
+-- cross-core request and reply: two cache lines, one written by each side; round trip --
+cpu 1 (other core)                 n=100000  per op ns: min 90.16 p50 120.21 p90 120.21 p99 130.23 p99.9 410.73 max 18407.81 mean 120.53 | p50 ticks/op 408.000
+cpu 1 (other core) block           n=2000    per op ns: min 94.38 p50 102.21 p90 103.15 p99 106.59 p99.9 240.11 max 454.79 mean 102.82 | p50 ticks/op 346.906
+
+-- mitigation state (R25), read after the probe took the CPU --
+microcode patch level (MSR 0x8b): 0xffffffff
+DE_CFG (MSR 0xc0011029): 0x0 as found, 0x0 after setting bit 1; LFENCE serialize bit read back 0
+SPEC_CTRL (MSR 0x48): 0x0; write accepted
+PRED_CMD (MSR 0x49) write: IBPB accepted, SBPB refused (#GP)
+cpuid 0x80000008 ebx 0x1102d005, 0x80000021 eax 0x00000000
+SRSO alias pair: untrain at 0xde00000, safe return at 0xdf04104 (xor 0x104104)
+
+-- timer: empty interval, the start read then the end read (ring 0) --
+empty interval                     n=100000  per op ns: min 10.01 p50 20.03 p90 20.03 p99 20.03 p99.9 20.03 max 290.52 mean 16.94 | p50 ticks/op 68.000
+
+-- calls in one address space, blocks of 1000 dependent calls (ring 0) --
+inlined body (loop alone)          n=2000    per op ns: min 0.91 p50 0.92 p90 0.92 p99 0.92 p99.9 0.92 max 7.02 mean 0.92 | p50 ticks/op 3.128
+direct call                        n=2000    per op ns: min 1.36 p50 1.36 p90 1.37 p99 1.37 p99.9 1.39 max 7.45 mean 1.36 | p50 ticks/op 4.624
+indirect call (fn pointer)         n=2000    per op ns: min 1.35 p50 1.36 p90 1.36 p99 1.37 p99.9 1.38 max 7.43 mean 1.36 | p50 ticks/op 4.624
+trait-object call                  n=2000    per op ns: min 1.13 p50 1.13 p90 1.14 p99 1.14 p99.9 1.15 max 7.76 mean 1.13 | p50 ticks/op 3.842
+indirect call to slot lookup       n=2000    per op ns: min 1.58 p50 1.59 p90 1.60 p99 1.60 p99.9 2.13 max 7.43 mean 1.59 | p50 ticks/op 5.406
+indirect call to cap check         n=2000    per op ns: min 1.98 p50 2.04 p90 2.04 p99 2.04 p99.9 7.33 max 17.74 mean 2.04 | p50 ticks/op 6.936
+
+== address spaces with PCID off ==
+-- ring 0: optional CR3 switch, then read one word in each of k user pages; blocks of 16 --
+touch only   k=0                   n=10000   per op ns: min 0.62 p50 1.25 p90 1.25 p99 1.25 p99.9 1.25 max 1.25 mean 1.04 | p50 ticks/op 4.250
+switch+touch k=0                   n=10000   per op ns: min 41.95 p50 42.57 p90 43.20 p99 43.20 p99.9 46.33 max 914.14 mean 42.90 | p50 ticks/op 144.500
+touch only   k=1                   n=10000   per op ns: min 1.25 p50 1.87 p90 1.87 p99 1.87 p99.9 1.87 max 1.87 mean 1.59 | p50 ticks/op 6.375
+switch+touch k=1                   n=10000   per op ns: min 55.09 p50 55.72 p90 56.97 p99 57.60 p99.9 68.87 max 514.67 mean 56.15 | p50 ticks/op 189.125
+touch only   k=8                   n=10000   per op ns: min 3.75 p50 4.38 p90 4.38 p99 4.38 p99.9 4.38 max 396.33 mean 4.11 | p50 ticks/op 14.875
+switch+touch k=8                   n=10000   per op ns: min 59.48 p50 60.73 p90 61.98 p99 62.61 p99.9 71.37 max 497.14 mean 61.42 | p50 ticks/op 206.125
+touch only   k=32                  n=10000   per op ns: min 11.89 p50 11.89 p90 12.52 p99 12.52 p99.9 12.52 max 13.14 mean 12.20 | p50 ticks/op 40.375
+switch+touch k=32                  n=10000   per op ns: min 82.64 p50 88.90 p90 90.78 p99 91.41 p99.9 91.41 max 1038.11 mean 88.56 | p50 ticks/op 301.750
+touch only   k=128                 n=10000   per op ns: min 43.20 p50 43.82 p90 43.82 p99 43.82 p99.9 43.82 max 903.49 mean 43.93 | p50 ticks/op 148.750
+switch+touch k=128                 n=10000   per op ns: min 184.08 p50 216.01 p90 234.17 p99 239.18 p99.9 599.20 max 1815.13 mean 213.14 | p50 ticks/op 733.125
+-- ring 3: one operation per sample --
+empty (timer overhead)             n=100000  per op ns: min 10.01 p50 20.03 p90 20.03 p99 20.03 p99.9 20.03 max 15447.78 mean 17.60 | p50 ticks/op 68.000
+int 0x80 + iretq                   n=100000  per op ns: min 80.14 p50 90.16 p90 100.18 p99 100.18 p99.9 100.18 max 13814.84 mean 95.60 | p50 ticks/op 306.000
+switch, same space (no CR3)        n=100000  per op ns: min 50.09 p50 60.10 p90 60.10 p99 60.10 p99.9 60.10 max 7092.75 mean 56.84 | p50 ticks/op 204.000
+switch, other space (CR3)          n=100000  per op ns: min 190.34 p50 190.34 p90 200.36 p99 200.36 p99.9 220.39 max 13915.02 mean 194.06 | p50 ticks/op 646.000
+syscall without check              n=50000   per op ns: min 30.05 p50 40.07 p90 40.07 p99 40.07 p99.9 50.09 max 6331.38 mean 36.50 | p50 ticks/op 136.000
+syscall with cap check             n=50000   per op ns: min 30.05 p50 40.07 p90 40.07 p99 40.07 p99.9 50.09 max 280.50 mean 36.72 | p50 ticks/op 136.000
+  paired difference                median pair diff +0.00 ns, mean diff +0.21 ns per op; check slower in 13.6% of pairs
+-- ring 3: blocks of 64 operations per sample --
+empty block (loop overhead)        n=2000    per op ns: min 0.46 p50 0.46 p90 0.62 p99 0.62 p99.9 0.62 max 1.25 mean 0.52 | p50 ticks/op 1.593
+int 0x80 block                     n=2000    per op ns: min 74.66 p50 76.54 p90 77.95 p99 77.95 p99.9 168.42 max 305.54 mean 77.01 | p50 ticks/op 259.781
+switch block, same space           n=2000    per op ns: min 40.54 p50 40.85 p90 41.63 p99 41.63 p99.9 41.63 max 136.80 mean 41.15 | p50 ticks/op 138.656
+switch block, other space          n=2000    per op ns: min 171.71 p50 179.85 p90 183.92 p99 203.02 p99.9 432.96 max 496.67 mean 181.44 | p50 ticks/op 610.406
+syscall block without check        n=2000    per op ns: min 18.78 p50 18.78 p90 18.94 p99 18.94 p99.9 19.25 max 116.61 mean 18.88 | p50 ticks/op 63.750
+syscall block with cap check       n=2000    per op ns: min 19.40 p50 19.56 p90 19.56 p99 19.56 p99.9 19.72 max 113.79 mean 19.54 | p50 ticks/op 66.406
+  paired difference                median pair diff +0.62 ns, mean diff +0.65 ns per op; check slower in 99.9% of pairs
+
+== address spaces with PCID on, switches keep the TLB (CR3 bit 63 set) ==
+skipped: the CPU reports no PCID
+
+== address spaces with PCID on, switches flush the new PCID (CR3 bit 63 clear) ==
+skipped: the CPU reports no PCID
+
+== Zen 3 mitigations (R25), PCID off ==
+-- ring 0: parts, one call per operation, blocks of 16; subtract the bare call --
+call + ret (bare)                  n=10000   per op ns: min 1.25 p50 1.87 p90 1.87 p99 1.87 p99.9 1.87 max 1.87 mean 1.87 | p50 ticks/op 6.375
+body, plain ret                    n=10000   per op ns: min 1.25 p50 1.87 p90 1.87 p99 1.87 p99.9 1.87 max 1.87 mean 1.87 | p50 ticks/op 6.375
+body, safe-RET return thunk        n=10000   per op ns: min 5.63 p50 6.26 p90 6.26 p99 6.26 p99.9 6.26 max 433.27 mean 6.24 | p50 ticks/op 21.250
+SRSO untrain (alias)               n=10000   per op ns: min 18.15 p50 21.91 p90 22.54 p99 22.54 p99.9 22.54 max 405.10 mean 20.77 | p50 ticks/op 74.375
+VERW                               n=10000   per op ns: min 2.50 p50 2.50 p90 3.13 p99 3.75 p99.9 4.38 max 736.32 mean 2.94 | p50 ticks/op 8.500
+return fill, 32 calls              n=10000   per op ns: min 27.54 p50 27.54 p90 28.17 p99 28.17 p99.9 36.94 max 468.96 mean 27.97 | p50 ticks/op 93.500
+IBPB                               n=10000   per op ns: min 179.69 p50 184.08 p90 184.70 p99 212.88 p99.9 530.95 max 1195.27 mean 185.60 | p50 ticks/op 624.750
+IBPB + return fill (write_ibpb)    n=10000   per op ns: min 198.48 p50 199.73 p90 204.11 p99 232.91 p99.9 554.74 max 1078.18 mean 202.76 | p50 ticks/op 677.875
+SBPB                               skipped: the MSR write was refused
+SPEC_CTRL write (no call)          n=10000   per op ns: min 49.46 p50 50.71 p90 50.71 p99 51.34 p99.9 67.62 max 983.64 mean 50.52 | p50 ticks/op 172.125
+CPUID leaf 0 (VM exit in a guest)  n=10000   per op ns: min 3773.66 p50 3883.86 p90 4859.99 p99 6384.60 p99.9 7894.19 max 10148.87 mean 4097.27 | p50 ticks/op 13181.375
+-- ring 3: system call, blocks of 64 alternating with the unmitigated asm path (call 4) --
+call 0, Rust dispatcher            n=2000    per op ns: min 18.78 p50 18.78 p90 19.09 p99 23.16 p99.9 28.48 max 120.37 mean 18.99 | p50 ticks/op 63.750
+call 4, asm path, no mitigation    n=2000    per op ns: min 18.94 p50 19.09 p90 19.25 p99 24.10 p99.9 28.48 max 148.23 mean 19.30 | p50 ticks/op 64.812
+  paired difference                median pair diff +0.31 ns, mean diff +0.31 ns per op; second slower in 89.2% of pairs
+call 4                             n=2000    per op ns: min 20.19 p50 21.28 p90 29.11 p99 32.40 p99.9 162.47 max 366.12 mean 23.58 | p50 ticks/op 72.250
+call 5, VERW on exit               n=2000    per op ns: min 20.34 p50 21.60 p90 28.48 p99 30.68 p99.9 32.40 max 245.75 mean 23.44 | p50 ticks/op 73.312
+  paired difference                median pair diff +0.15 ns, mean diff -0.14 ns per op; second slower in 68.8% of pairs
+call 4                             n=2000    per op ns: min 19.25 p50 20.03 p90 20.50 p99 26.61 p99.9 157.62 max 186.11 mean 20.43 | p50 ticks/op 68.000
+call 6, safe RET                   n=2000    per op ns: min 37.72 p50 42.73 p90 43.67 p99 51.65 p99.9 149.17 max 271.11 mean 42.91 | p50 ticks/op 145.031
+  paired difference                median pair diff +23.00 ns, mean diff +22.47 ns per op; second slower in 99.8% of pairs
+call 4                             n=2000    per op ns: min 19.09 p50 19.25 p90 24.26 p99 32.24 p99.9 257.65 max 3351.02 mean 22.17 | p50 ticks/op 65.343
+call 7, IBPB + fill on entry       n=2000    per op ns: min 223.52 p50 223.99 p90 264.85 p99 344.83 p99.9 620.96 max 792.20 mean 234.20 | p50 ticks/op 760.218
+  paired difference                median pair diff +204.74 ns, mean diff +212.02 ns per op; second slower in 99.9% of pairs
+call 4                             n=2000    per op ns: min 19.25 p50 19.87 p90 24.88 p99 25.51 p99.9 28.80 max 151.52 mean 20.78 | p50 ticks/op 67.468
+call 8, A: safe RET + VERW         n=2000    per op ns: min 38.66 p50 42.88 p90 53.37 p99 53.69 p99.9 130.54 max 304.45 mean 44.40 | p50 ticks/op 145.562
+  paired difference                median pair diff +23.32 ns, mean diff +23.62 ns per op; second slower in 99.9% of pairs
+call 4                             n=2000    per op ns: min 19.09 p50 19.25 p90 20.66 p99 34.43 p99.9 42.26 max 3802.93 mean 22.09 | p50 ticks/op 65.343
+call 9, B: IBPB entry + VERW       n=2000    per op ns: min 223.83 p50 224.15 p90 250.91 p99 337.01 p99.9 547.54 max 706.58 mean 232.54 | p50 ticks/op 760.750
+  paired difference                median pair diff +204.89 ns, mean diff +210.45 ns per op; second slower in 99.9% of pairs
+-- ring 3: thread switch round trip, other space, blocks of 64, alternating with call 10 --
+call 2, switch                     n=2000    per op ns: min 172.49 p50 180.79 p90 209.90 p99 231.35 p99.9 447.68 max 626.43 mean 187.55 | p50 ticks/op 613.593
+call 10, switch, no mitigation     n=2000    per op ns: min 172.96 p50 178.75 p90 210.22 p99 252.95 p99.9 578.38 max 679.81 mean 186.58 | p50 ticks/op 606.687
+  paired difference                median pair diff -2.03 ns, mean diff -0.96 ns per op; second slower in 18.8% of pairs
+call 10                            n=2000    per op ns: min 173.12 p50 177.35 p90 208.96 p99 222.74 p99.9 513.26 max 1083.19 mean 184.87 | p50 ticks/op 601.906
+call 11, A + IBPB at switch        n=2000    per op ns: min 610.47 p50 632.38 p90 812.24 p99 1165.69 p99.9 2696.93 max 35033.42 mean 698.67 | p50 ticks/op 2146.250
+  paired difference                median pair diff +455.19 ns, mean diff +513.79 ns per op; second slower in 99.9% of pairs
+call 10                            n=2000    per op ns: min 177.03 p50 177.35 p90 211.31 p99 269.70 p99.9 475.69 max 514.83 mean 188.31 | p50 ticks/op 601.906
+call 12, B: IBPB entry + VERW      n=2000    per op ns: min 599.51 p50 600.45 p90 758.08 p99 1086.01 p99.9 1609.61 max 1932.85 mean 652.81 | p50 ticks/op 2037.875
+  paired difference                median pair diff +423.10 ns, mean diff +464.50 ns per op; second slower in 100.0% of pairs
+call 10                            n=2000    per op ns: min 177.03 p50 177.35 p90 214.29 p99 236.83 p99.9 533.14 max 633.63 mean 187.15 | p50 ticks/op 601.906
+call 13, B + IBPB at switch        n=2000    per op ns: min 1003.52 p50 1004.93 p90 1163.18 p99 1433.82 p99.9 1761.91 max 2223.37 mean 1052.29 | p50 ticks/op 3410.625
+  paired difference                median pair diff +827.73 ns, mean diff +865.14 ns per op; second slower in 100.0% of pairs
+call 10                            n=2000    per op ns: min 173.12 p50 177.19 p90 177.50 p99 221.64 p99.9 446.58 max 553.49 mean 179.79 | p50 ticks/op 601.375
+call 14, IBPB at switch only       n=2000    per op ns: min 582.92 p50 597.48 p90 631.29 p99 763.09 p99.9 1036.70 max 4342.65 mean 607.85 | p50 ticks/op 2027.781
+  paired difference                median pair diff +420.28 ns, mean diff +428.06 ns per op; second slower in 100.0% of pairs
+
+handover: firmware had no task register (selector 0), which LTR cannot load; the probe's TSS stays in TR; firmware interrupt gates using an IST stack: 0; global translations flushed
+
+== done ==
+boot volume is read-only; report only on the serial port

@@ -1,13 +1,15 @@
 # Builds the boundary probe and its native cross-check with single-file rustc.
-# Every rustc call refuses to start below 5,000 MB of free memory, as the
-# shared host requires. Run from this directory:
+# Every rustc call prints the host's free memory first. Since 2026-12-07 the
+# owner wants builds to run even when memory is short ("It is fine if
+# applications are paged"), so a low figure is reported, not refused.
+# Run from this directory:
 #   .\build.ps1            # both
 #   .\build.ps1 -Only uefi # or native, or check (host-target object, no link)
 param([ValidateSet('all', 'uefi', 'native', 'check')][string]$Only = 'all')
 
 function Invoke-GuardedRustc {
     $freeMb = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
-    if ($freeMb -lt 5000) { throw "Refused: $freeMb MB free, below 5,000 MB" }
+    Write-Output "rustc: $freeMb MB free"
     rustc @args
     if ($LASTEXITCODE -ne 0) { throw "rustc failed with exit code $LASTEXITCODE" }
 }

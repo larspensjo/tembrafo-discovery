@@ -1,8 +1,8 @@
 //! Hardware half of the boundary probe: everything that needs `unsafe`:
 //! firmware calls, descriptor tables, page tables, model-specific
 //! registers, the system-call entry, user mode and the second core.
-//! `probe.rs` includes `probe_hw.rs` and its four `probe_hw_*.rs` children
-//! as `mod hw`; module `hw` (all five files) is the one module of the
+//! `probe.rs` includes `probe_hw.rs` and its five `probe_hw_*.rs` children
+//! as `mod hw`; module `hw` (all six files) is the one module of the
 //! probe allowed to use `unsafe`.
 
 use super::common::{self, Slot, SLOTS};
@@ -19,7 +19,10 @@ mod firmware;
 mod second_core;
 #[path = "probe_hw_takeover.rs"]
 mod takeover;
+#[path = "probe_hw_mitigations.rs"]
+mod mitigations;
 use self::traps::halt;
+pub use self::mitigations::{MitEnv, Part};
 
 // ----------------------------------------------------------------------
 // Firmware interfaces (UEFI 2.x), only the members used here
@@ -474,6 +477,8 @@ struct Saved {
     lstar: u64,
     sfmask: u64,
     rflags: u64,
+    /// `DE_CFG` before the probe set its LFENCE bit; `None` if unchanged.
+    de_cfg: Option<u64>,
 }
 
 pub struct Probe {
