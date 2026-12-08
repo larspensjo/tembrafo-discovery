@@ -132,11 +132,11 @@ these mitigations are requirements, not options (*inference*). Sources:
 
 | Crossing | Required on Zen 3 | Published cost on Zen 3 | Probe can time it |
 | --- | --- | --- | --- |
-| Every kernel entry and return (SRSO) | Either *safe RET*: an untraining sequence on every entry and a safe return for every function return inside the kernel; or *IBPB on entry*, which on Zen 3 also needs a return-predictor fill. Both need the Inception microcode | Ryzen 5 5600G, microcode older than the fix: IBPB on entry cost 35.05 % (one core) and 29.35 % (all cores) in UnixBench, and one IBPB 738 cycles. Safe RET: only an EPYC 7763 server, from benchmark sites | Timed in the guest on 2026-12-07: safe RET +23–27 ns per system call, IBPB on entry +202–223 ns |
+| Every kernel entry and return (SRSO) | Either *safe RET*: an untraining sequence on every entry and a safe return for every function return inside the kernel; or *IBPB on entry*, which on Zen 3 also needs a return-predictor fill. Both need the Inception microcode | Ryzen 5 5600G, microcode older than the fix: IBPB on entry cost 35.05 % (one core) and 29.35 % (all cores) in UnixBench, and one IBPB 738 cycles. Safe RET: only an EPYC 7763 server, from benchmark sites | Timed in the guest on 2026-12-07: safe RET +23–27 ns per system call, IBPB on entry +202–223 ns; on bare metal the same evening, see the [bare-metal verdict](#mitigation-verdict-bare-metal) |
 | Every kernel entry | Retpolines (no Automatic IBRS before Zen 4); SMEP and SMAP; masking, or an LFENCE made dispatch-serializing, at bounds checks the caller controls | None found | Partly: retpolines only on the paths the probe has |
-| Every return to user mode | VERW with a memory operand (TSA), effective only with microcode at least `0x0a201211` on this CPU | None found | Timed in the guest without the TSA microcode: +1 to +2 ns; with it, unmeasured |
+| Every return to user mode | VERW with a memory operand (TSA), effective only with microcode at least `0x0a201211` on this CPU | None found | Timed in the guest without the TSA microcode: +1 to +2 ns. On bare metal on 2026-12-07 the timed VERW row (with the 1.87 ns bare call) went from 2.50 to 144.62 ns (median) when the probe loaded `0x0a201211` ([bare-metal verdict](#mitigation-verdict-bare-metal)) |
 | Switch between hostile address spaces | IBPB, with the microcode that extends it to branch types, then a 32-call fill of the return predictor | Ryzen 5 5600X: 808 cycles per IBPB, 94 per fill | Timed in the guest: IBPB 178–183 ns, with the fill 202–214 ns; +403 to +431 ns per round trip (two switches) |
-| Sibling threads in different domains | STIBP; VERW before idle; SQUIP and the REP-string channel have no fix, so hostile domains do not share a core, or SMT is off | None found | A `SPEC_CTRL` write timed in the guest: 51 ns |
+| Sibling threads in different domains | STIBP; VERW before idle; SQUIP and the REP-string channel have no fix, so hostile domains do not share a core, or SMT is off | None found | A `SPEC_CTRL` write timed in the guest: 51 ns; on bare metal 34.43 ns (median) on both revisions |
 | Successive domains on one core | Not covered by any row above: IBPB, the fill and VERW clear predictors and buffers, not the L1 and L2 caches. Closing it needs a cache flush with padding, or keeping hostile domains off a core in turn | Haswell, 2013: see the time-protection findings | Not proposed |
 | Cores sharing the L3 | Optional, depending on the threat model: colour the L3 or use allocation masks; no isolation of memory bandwidth is possible | Haswell, 2013: 2.8 % on average with half the cache, unpadded | No; whether this CPU enforces masks needs a bare-metal check |
 | Energy and frequency observations | Keep energy counters (RAPL) privileged; turning off core boost closes the frequency signal of Collide+Power at a performance cost, conditional on the threat model | None found | No |
@@ -146,12 +146,19 @@ The two SRSO rows come from Linux v7.3, which untrains on entry
 fills the return predictor on CPUs where IBPB leaves it intact. An LFENCE
 stops speculation only where it is dispatch-serializing: Linux makes it
 so on AMD by setting bit 1 of `DE_CFG`, and CPUID under Windows on this
-machine does not report the "always serializing" bit. The probe neither
-sets the bit nor reads it back, so its timer fences rest on the same
-open condition
-([probe limits](../../experiments/boundary-probe/README.md#limits)).
+machine does not report the "always serializing" bit. *As first written
+(guest only, before the mitigation rows):* the probe neither set the bit
+nor read it back. Since the mitigation rows of 2026-12-07 it sets the
+bit while it owns the CPU, reads it back and restores `DE_CFG` at each
+release. On bare metal the same evening, the firmware had already set
+it (read back 1 in both phases), and CPUID reported LFENCE as always
+dispatch serializing
+([bare-metal report](../../experiments/boundary-probe/results/2026-12-07-baremetal-2.txt),
+[probe limits](../../experiments/boundary-probe/README.md#limits)).
 
-**The workstation today.** The microcode Windows loaded on 2026-12-07 is
+**The workstation as found on 2026-12-07, before the microcode loader.**
+For what the bare-metal run showed that evening, see the
+[bare-metal verdict](#mitigation-verdict-bare-metal). The microcode Windows loaded on 2026-12-07 is
 revision `0x0a201205`, below the `0x0a201211` that Linux requires for
 the TSA mitigation on this model and stepping. The firmware dates from
 2022-02-25; AMD lists the TSA fix for this CPU family in firmware
@@ -162,10 +169,12 @@ on bare metal Linux finds out by trying an SBPB write to `PRED_CMD`, not
 from CPUID, and Windows sees CPUID only through Hyper-V.
 *Inference:* an OS that loads microcode itself at boot, as Linux does
 from its firmware package (which holds `0x0a201211` for this CPU), can
-apply the TSA fix without a firmware update. The probe boots from the
-firmware and loads none, so a probe run times VERW without its clearing
-effect unless the firmware is updated; each run should record the
-revision it ran on.
+apply the TSA fix without a firmware update. *Then:* the probe loaded
+no microcode, so a probe run timed VERW without its clearing effect.
+*Since the evening of 2026-12-07* the probe loads `0x0a201211` itself
+for one boot, and the bare-metal run did so and accepted SBPB after the
+load, so the loaded patch extends IBPB by Linux's test. Each run records
+the revision it ran on.
 
 *Measured in the guest on 2026-12-07*
 ([mitigation rows](../../experiments/boundary-probe/README.md#mitigation-rows-in-the-guest-2026-12-07-r25)):
@@ -179,8 +188,9 @@ to 666–709 ns with policy A and IBPB at each switch, and from 181–210 to
 switch; the IBPBs with their return fills make almost all of the
 increase. VERW added 1–2 ns, but on microcode without the TSA fix, so
 its clearing cost is still unmeasured. These are guest figures under
-Hyper-V, which may execute the MSR writes itself; the bare-metal run is
-pending. The walled path is therefore dearer than the unmitigated probe
+Hyper-V, which may execute the MSR writes itself. The bare-metal run
+followed the same evening ([verdict](#mitigation-verdict-bare-metal)).
+On the guest's figures, the walled path is therefore dearer than the unmitigated probe
 showed, by about 23–28 ns per system call and 470–510 ns per
 address-space round trip with policy A, and the wall-less path's saving
 correspondingly larger.
@@ -282,8 +292,18 @@ review found two faults in the first build
 ([results](../../experiments/boundary-probe/README.md#mitigation-rows-in-the-guest-2026-12-07-r25),
 [verdict](#mitigation-verdict-guest)). For the bare-metal run the owner
 chose that the probe loads the TSA microcode itself
-([answer](#open-owner-questions)); that loader is not yet written. The
-proposal as written before the run:
+([answer](#open-owner-questions)). The loader was written and tested in
+the guest the same day: the file comes from the Ubuntu image on the
+stick, and its patch matches Linux v7.3's digest. In the guest it
+refused, as it should, and after the owner's review of the same day it
+also writes an SMT sibling at the patch's level, recovers a #GP on any
+processor and reads every level before phase 1
+([loader](../../experiments/boundary-probe/README.md#microcode-loader-2026-12-07-r25)).
+On the evening of 2026-12-07 the bare-metal run loaded `0x0a201211` on
+the three processors it measures and timed every row on both revisions
+([results](../../experiments/boundary-probe/README.md#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25),
+[verdict](#mitigation-verdict-bare-metal)).
+The proposal as written before the run:
 
 Extend the [boundary probe](../../experiments/boundary-probe/README.md)
 with paired rows, alternated within one run as for the capability check.
@@ -348,6 +368,55 @@ alternated with it in the same run
   the guest needs evidence of its own, such as an exit trace), the IBPB
   under microcode that extends it against Inception, and the bare-metal
   figures.
+
+The verdict assumes hostile domains may follow each other on a core
+without a cache flush, until the owner answers the threat-model question
+below.
+
+### Mitigation verdict (bare metal)
+
+One bare-metal boot on 2026-12-07 timed every row first on the
+firmware's microcode `0x0a201205` and then, after the probe loaded it,
+on the TSA revision `0x0a201211`, each crossing against the unmitigated
+path that alternated with it in the same run
+([results](../../experiments/boundary-probe/README.md#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25)).
+Only the second revision closes TSA, so it gives the verdict:
+
+| Crossing | Before → after (mean), `0x0a201211` | Smallest batch at 10⁶ requests/s, before → after | Break-even rate per core after | On `0x0a201205` (mean; batch) |
+| --- | --- | --- | --- | --- |
+| System call, policy A (safe RET + VERW) | 20.5 → 189.1 ns | 3 → 19 | 52,900/s | 44.0 ns; 5 |
+| System call, policy B (IBPB on entry + VERW) | 21.1 → 408.0 ns | 3 → 41 | 24,500/s | 213.9 ns; 22 |
+| Address-space round trip, policy A + IBPB at each switch | 160.5 → 984.5 ns | 17 → 99 | 10,200/s | 586.5 ns; 59 |
+| Address-space round trip, policy B as planned | 162.1 → 1,348.5 ns | 17 → 135 | 7,400/s | 928.5 ns; 93 |
+| Address-space round trip, policy B reusing the entry IBPB (candidate) | 160.5 → 921.8 ns | 17 → 93 | 10,800/s | 546.9 ns; 55 |
+
+- **VERW with the TSA fix costs about 145 ns** (2.5 ns before the load).
+  On every exit it is now the largest part of a policy-A system call:
+  about 148 of the 168 ns that policy A adds. The run times the
+  instruction; that it clears the TSA buffers is AMD's statement, which
+  Linux relies on.
+- **No mitigated crossing fits on every request.** A policy-A system
+  call needs a batch of about twenty requests at a million requests per
+  second, about four times the guest's estimate, and a policy-A round trip to
+  a service in another address space about a hundred: one such round
+  trip costs about as much as a whole 1 µs request. A service in another
+  address space is reachable on every request only below about 10,000
+  requests per second per core.
+- **Policy A stays the one to plan with**: less than half of policy B
+  per system call, and about three-quarters of B as planned per round
+  trip.
+- **The new microcode also extends IBPB.** It accepts SBPB, which by
+  Linux v7.3's test means the IBPB extension against Inception;
+  `0x0a201205` refuses it. IBPB alone rose by 9 ns, and inside a
+  crossing by about 42–49 ns per barrier (*inference:* branches
+  predicted afresh after it).
+- **The guest overstated the address-space round trip** on the old
+  microcode (586.5 ns here against 666–709 ns), and its MSR writes cost
+  8–16 ns more than natively. Where a bare-metal figure exists, it
+  replaces the guest's.
+- **Open:** one boot only, with phase 2 after phase 1 in the same boot,
+  and a real kernel's paths have more returns and branches than the
+  probe's.
 
 The verdict assumes hostile domains may follow each other on a core
 without a cache flush, until the owner answers the threat-model question
@@ -452,6 +521,43 @@ source before it enters a note.
 
 ## Open owner questions
 
+- *Answered 2026-12-08, about 07:35:* whether to re-run the bare-metal
+  boot after the review of 2026-12-08, whose twelve findings all hold
+  and whose fixes 1–6 change the probe, so the program on the stick no
+  longer matches the source. The owner was shown that summary (marked
+  by the orchestration session as not checked by it), the statement
+  that none of the six faults occurred in the evening run (an inference
+  from the report, not a re-measurement), and that a copy of the
+  measured program is kept with its checksum. Options: A, no re-run:
+  the evening figures stay tied to the measured program (`.text`
+  `c262e752…`, file SHA-256 `440387e7…`), and the fixed program is
+  marked guest-tested only; B, a re-run on bare metal with the fixed
+  program. The orchestration session recommended A now and B at the
+  next natural restart, since every bare-metal figure rests on one
+  boot; that second boot is its suggestion only and still needs the
+  owner's word. The owner's word, as relayed by the orchestration
+  session: "A". So there is no re-run now
+  ([bare-metal results](../../experiments/boundary-probe/README.md#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25)).
+- *Answered 2026-12-07, about 20:40:* whether the price of walls on bare
+  metal changes the
+  [two-paths decision](../../decision-log.md#2026-12-03---two-application-paths-hardware-walls-first).
+  The owner was shown three options (A: keep the decision and measure
+  the crossing rates next; B: change it now; C: something else), the
+  bare-metal figures (a system call about 20 → 189 ns, a call into
+  another app about 160 → 985 ns, VERW 2.5 → 145 ns, 44 and 587 ns on the
+  old microcode) and the orchestration session's recommendation of A,
+  with its notes that the figures come from one boot and that the
+  ratios compare against no protection at all. The owner's words, as
+  relayed by the orchestration session: "A. But how to measure? I have
+  the meridian game, which would be interesting. It is also doing a lot
+  of GPU calls. Another interesting application is running a compiler,
+  or a complete build. I suppose that uses the SSD a lot." So the
+  decision of 2026-12-03 stands unchanged, the crossing rates are the
+  next measurement, on the Meridian game (the OML engine with the
+  spaceship bundle) and a compiler run or complete build. No
+  decision-log entry
+  ([verdict](#mitigation-verdict-bare-metal),
+  [next step](../../handoff.md#next-step)).
 - Whether cache and timing channels between walled apps are inside the
   threat model, between cores and between domains that follow each other
   on one core ([question](#threat-model-question-for-the-synthesis)). Not
@@ -475,6 +581,12 @@ source before it enters a note.
   bare-metal boot itself, which still needs the owner's word and the
   orchestration session's all-clear, nor a BIOS update
   ([why](#what-a-kernel-must-add-between-hostile-applications)).
+  *Status, 2026-12-07:* the file was on the stick, so no download was
+  needed; loader written, reviewed and guest-tested
+  ([loader](../../experiments/boundary-probe/README.md#microcode-loader-2026-12-07-r25)).
+  On the evening of 2026-12-07 the owner booted it on the workstation,
+  and the load took on all three measured processors
+  ([results](../../experiments/boundary-probe/README.md#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25)).
 - Which target the first experiment uses. The memory-pool replay is
   suggested.
 - Which deep angle leads the experiment after that. DMA invalidation before

@@ -621,17 +621,30 @@ medians are the typical latency
   another address space costs 666–709 ns, a batch of about seventy, or
   about 15,000 crossings per second per core. Policy B (IBPB on every
   entry) costs 230–270 ns per system call and, with the switch IBPB the
-  plan asks for, 1,022–1,102 ns per round trip. VERW ran without the TSA
-  microcode, and the bare-metal run is pending
+  plan asks for, 1,022–1,102 ns per round trip
   ([mitigation rows](../../experiments/boundary-probe/README.md#mitigation-rows-in-the-guest-2026-12-07-r25),
   [R25 verdict](../security/application.md#mitigation-verdict-guest)).
+- **On bare metal, the TSA microcode makes a mitigated system call
+  about four times dearer.** The bare-metal boot of the evening
+  of 2026-12-07 loaded `0x0a201211`, the revision that closes TSA. Its
+  VERW took about 145 ns instead of 2.5 ns, so a policy-A system call
+  costs 189 ns, a batch of nineteen requests (five with policy A on the
+  old microcode, three unmitigated), and a policy-A round trip into
+  another address space 985 ns, a batch of ninety-nine (fifty-nine with
+  policy A on the old microcode, seventeen unmitigated), or about 10,000
+  crossings per second per core. On the firmware's older microcode, in
+  the same boot, the same crossings cost 44 and 587 ns. One boot only
+  ([bare-metal rows](../../experiments/boundary-probe/README.md#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25),
+  [R25 verdict](../security/application.md#mitigation-verdict-bare-metal)).
 
 **What the numbers are worth.** They are guest results: the probe ran
 under WHPX, and Windows itself runs under Hyper-V with
-virtualization-based security on. The bare-metal boot of 2026-12-07 ran
-without mitigations, and the mitigated rows have so far run only in the
-guest, where Hyper-V may execute the MSR writes itself. The cross-core
-result is the native one; in the VM the host places the vCPUs.
+virtualization-based security on. The morning's bare-metal boot of
+2026-12-07 ran without mitigations; the evening's ran the mitigated rows
+on both microcode revisions in one boot. Where a bare-metal figure
+exists it replaces the guest's, which overstated the address-space round
+trip. The cross-core result is the native one; in the VM the host places
+the vCPUs.
 
 **Verdict.** At the chosen threshold, in this guest, only calls and
 capability checks are cheap enough to cross on every request at a
@@ -646,15 +659,16 @@ about 4 % to the cheaper of the two.
 *Inference:* for the
 [two application paths](#option-d-two-application-paths), the probe
 gives the wall side of the comparison. With the mitigations a hostile
-domain needs on Zen 3 (policy A), a walled app pays about 42–59 ns per
-system call in a minimal kernel and about 670–710 ns per round trip to a
-service in another address space, in this guest; without them it paid
-about 21–31 and 186–207 ns. The wall-less path would replace these with calls of
-about 1 ns. Whether that saving matters depends on how often the
-selected applications cross, which nobody has measured on this machine.
-The probe alone therefore neither argues for nor against building the
-wall-less path, but the mitigations make the saving per crossing about
-three times larger for round trips.
+domain needs on Zen 3 (policy A) and the TSA microcode, a walled app
+pays about 189 ns per system call in a minimal kernel and about 985 ns
+per round trip to a service in another address space, on bare metal in
+one boot; without them it paid about 20 and 160 ns. The wall-less path
+would replace these with calls of about 1 ns. Whether that saving
+matters depends on how often the selected applications cross, which
+nobody has measured on this machine. The probe alone therefore neither
+argues for nor against building the wall-less path, but the mitigations
+make the saving per crossing about nine times larger for system calls
+and about six times larger for round trips.
 
 ## Open questions for the next steps
 

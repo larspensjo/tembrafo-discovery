@@ -3,9 +3,10 @@
 //!
 //! Everything that needs `unsafe` (firmware calls, descriptor tables, page
 //! tables, model-specific registers, the system-call entry, user mode and the
-//! second core, the Zen 3 mitigations) lives in `mod hw`, in `probe_hw.rs`
-//! and its five `probe_hw_*.rs` children. The measurement plan, the
-//! statistics and the report are safe code.
+//! second core, the Zen 3 mitigations, the microcode load) lives in `mod hw`,
+//! in `probe_hw.rs` and its six `probe_hw_*.rs` children. The measurement
+//! plan, the statistics, the choice of microcode patch and the report are
+//! safe code.
 #![no_std]
 #![no_main]
 #![deny(unsafe_code)]
@@ -13,6 +14,11 @@
 #[path = "common.rs"]
 #[allow(dead_code)]
 mod common;
+#[path = "ucode.rs"]
+#[allow(dead_code)]
+mod ucode;
+#[path = "handover.rs"]
+mod handover;
 
 use common::*;
 use core::fmt::Write;
@@ -58,17 +64,16 @@ fn report_header(p: &mut hw::Probe) {
     let _ = writeln!(
         p,
         "tsc: {} Hz from 3 x 100 ms firmware Stall (spread {} Hz); logical processors {}",
-        i.tsc_hz, i.tsc_spread, i.cpus
+        i.tsc_hz, i.tsc_spread, Count(i.cpus)
     );
 }
 
 /// Called by `hw::efi_main` while the firmware still owns the machine,
 /// because the second core is started through the firmware. Returns
 /// whether every series ran.
-fn cross_core(p: &mut hw::Probe, b: &mut hw::Bufs) -> bool {
+fn cross_core(p: &mut hw::Probe, b: &mut hw::Bufs, targets: &[Option<hw::Target>; 2]) -> bool {
     let hz = p.info.tsc_hz;
     let _ = writeln!(p, "\n-- cross-core request and reply: two cache lines, one written by each side; round trip --");
-    let targets = p.ap_targets();
     let mut any = false;
     let mut complete = true;
     for t in targets.iter().flatten() {
@@ -202,7 +207,14 @@ fn mitigations(p: &mut hw::Probe, b: &mut hw::Bufs, e: &hw::MitEnv) {
     ];
     for (part, ok, name) in parts {
         if !ok {
-            let _ = writeln!(p, "{:<34} skipped: the MSR write was refused", name);
+            let why = match part {
+                hw::Part::SpecCtrl if e.spec_ctrl.is_none() => "SPEC_CTRL could not be read",
+                hw::Part::SpecCtrl if e.spec_ctrl_accepted => {
+                    "the write was accepted, but the original value was not restored and read back"
+                }
+                _ => "the MSR write was refused",
+            };
+            let _ = writeln!(p, "{:<34} skipped: {}", name, why);
             continue;
         }
         p.part(&mut b.s[..CR3_WARM + CR3_SAMPLES], part, PART_BLOCK, e);
@@ -336,7 +348,184 @@ fn paired(p: &mut hw::Probe, b: &mut hw::Bufs, skip: usize, n: usize, per: u64, 
     );
 }
 
-// Everything that needs `unsafe` lives in `probe_hw.rs` and its five
+/// Called by `hw::efi_main` while the firmware owns the machine: reads the
+/// microcode file from the boot volume and picks the patch for this CPU.
+/// `Ok(None)` means only phase 1 runs; `Err(())` means also that the run
+/// is incomplete, because a firmware call failed (a missing file is not
+/// such a failure).
+fn microcode_plan(p: &mut hw::Probe) -> Result<Option<ucode::Patch<'static>>, ()> {
+    let _ = writeln!(p, "
+-- microcode loader (R25): {} on the boot volume --", hw::MICROCODE_FILE);
+    let file = match p.read_microcode_file() {
+        Ok(f) => f,
+        Err(e) if e.incomplete() => {
+            let _ = writeln!(p, "{}; no load, phase 1 only; the run is incomplete", e);
+            return Err(());
+        }
+        Err(e) => {
+            let _ = writeln!(p, "{}; no load, phase 1 only", e);
+            return Ok(None);
+        }
+    };
+    let _ = writeln!(p, "file: {} bytes, sha256 {}", file.len(), ucode::Hex(&ucode::sha256(file)));
+    let cpu = p.info.cpuid1_eax;
+    let m = match ucode::find(file, cpu) {
+        Ok(m) => m,
+        Err(r) => {
+            let _ = writeln!(p, "cpuid {:#010x}: {}; no load, phase 1 only", cpu, r);
+            return Ok(None);
+        }
+    };
+    let _ = writeln!(
+        p,
+        "patch {:#010x} for cpuid {:#010x}: container at {}, patch at {}, {} bytes, date {:08x}, proc_rev_id {:#06x}",
+        m.id, cpu, m.container, m.offset, m.bytes.len(), m.date, m.proc_rev_id
+    );
+    let _ = writeln!(p, "patch sha256 {}", ucode::Hex(&m.sha256));
+    match ucode::verify(&m) {
+        Ok(()) => {
+            let _ = writeln!(p, "digest matches Linux v7.3 amd_shas.c; loaded after phase 1");
+            Ok(Some(m))
+        }
+        Err(r) => {
+            let _ = writeln!(p, "{}; no load, phase 1 only", r);
+            Ok(None)
+        }
+    }
+}
+
+fn core_name(c: &hw::CoreLoad) -> hw::Name {
+    let mut name = hw::Name::new();
+    match c.target {
+        None => { let _ = write!(name, "boot processor"); }
+        Some(t) => { let _ = write!(name, "cpu {} ({})", t.number, t.relation); }
+    }
+    name
+}
+
+/// Reports the patch level every measured processor read before phase 1,
+/// with nothing written yet. `Phase2` here means the load may go ahead
+/// after phase 1: every level was read and they agree.
+fn report_levels(p: &mut hw::Probe, cores: &hw::Cores) -> ucode::Decision {
+    let _ = writeln!(p, "\n-- patch level (MSR 0x8b) before phase 1, read only, on every processor the probe uses --");
+    let mut levels = [None; 3];
+    let mut n = 0;
+    let mut failed = false;
+    for c in cores.iter().flatten() {
+        let _ = write!(p, "{:<38} {}", core_name(c).as_str(), Level(c.core.firmware));
+        match c.error {
+            Some(e) => { let _ = writeln!(p, "; {}", e); }
+            None => { let _ = writeln!(p); }
+        }
+        failed |= c.core.failed;
+        levels[n] = c.core.firmware;
+        n += 1;
+    }
+    if failed {
+        let _ = writeln!(p, "no load: a processor could not be reached");
+        return ucode::Decision::Failed;
+    }
+    match ucode::uniform(&levels[..n]) {
+        Some(_) => ucode::Decision::Phase2,
+        None => {
+            let _ = writeln!(p, "no load: the levels were not all read, or differ; phase 1 only");
+            ucode::Decision::Refused
+        }
+    }
+}
+
+/// Reports the patch level before phase 1, just before the write and
+/// after it on every processor the probe uses, and decides with
+/// `ucode::decide` whether phase 2 runs.
+fn report_load(p: &mut hw::Probe, cores: &hw::Cores, r: &hw::LoadReport, id: u32) -> ucode::Decision {
+    let _ = writeln!(p, "\n-- microcode load: patch level (MSR 0x8b) before phase 1, before the write and after it --");
+    if let Some(e) = r.take_error {
+        let _ = writeln!(p, "boot processor not reached: {}", e);
+    }
+    if !r.handover_ok {
+        let _ = writeln!(p, "the CPU did not go back to the firmware as it was after the boot processor's load");
+    }
+    let mut all = [ucode::Core::new(); 3];
+    let mut n = 0;
+    for c in cores.iter().flatten() {
+        let what = match c.core.written {
+            ucode::Written::NotTried => "not written",
+            ucode::Written::NotNewer => "not written (level too high)",
+            ucode::Written::Accepted => "written",
+            ucode::Written::Refused => "write refused (#GP)",
+        };
+        let _ = write!(
+            p,
+            "{:<38} before phase 1 {}, before write {}, {}, after {}",
+            core_name(c).as_str(),
+            Level(c.core.firmware),
+            Level(c.core.before),
+            what,
+            Level(c.core.after)
+        );
+        match c.error {
+            Some(e) => { let _ = writeln!(p, "; {}", e); }
+            None => { let _ = writeln!(p); }
+        }
+        all[n] = c.core;
+        n += 1;
+    }
+    let d = ucode::decide(&all[..n], id);
+    match d {
+        ucode::Decision::Phase2 => {
+            let _ = writeln!(p, "every processor the probe uses was written and reads back {:#010x}; until the next reset", id);
+        }
+        ucode::Decision::Refused => {
+            let _ = writeln!(
+                p,
+                "REFUSED: phase 2 needs one level on every processor before phase 1, below {:#010x}, then every processor written and reading back {:#010x}",
+                id, id
+            );
+        }
+        ucode::Decision::Partial => {
+            let _ = writeln!(
+                p,
+                "PARTIAL: phase 2 cannot run, but a processor's level changed or may have; the processors may disagree until the next reset; the run is incomplete"
+            );
+        }
+        ucode::Decision::Failed => {
+            let _ = writeln!(p, "FAILED: the load could not be carried out on every processor; the run is incomplete");
+        }
+    }
+    if matches!(d, ucode::Decision::Partial | ucode::Decision::Failed) {
+        for c in cores.iter().flatten() {
+            let what = match ucode::change(&c.core) {
+                ucode::Change::Unchanged => continue,
+                ucode::Change::Changed => "level changed",
+                ucode::Change::Uncertain => "write accepted, resulting level unknown",
+            };
+            let _ = writeln!(p, "  {:<36} {}, now {}", core_name(c).as_str(), what, Level(c.core.after));
+        }
+    }
+    d
+}
+
+struct Level(Option<u32>);
+impl core::fmt::Display for Level {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.0 {
+            Some(v) => write!(f, "{:#010x}", v),
+            None => write!(f, "unread"),
+        }
+    }
+}
+
+struct Count(Option<usize>);
+impl core::fmt::Display for Count {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.0 {
+            Some(n) => write!(f, "{}", n),
+            None => write!(f, "unknown (the firmware's MP services could not be asked)"),
+        }
+    }
+}
+
+// Everything that needs `unsafe` lives in `probe_hw.rs` and its six
 // `probe_hw_*.rs` children, the one module allowed to use it.
 #[path = "probe_hw.rs"]
 #[allow(unsafe_code)]

@@ -51,6 +51,7 @@ impl Probe {
         let mut p = Probe {
             info: Info {
                 brand,
+                cpuid1_eax: eax1,
                 hv_vendor,
                 family,
                 model,
@@ -65,7 +66,7 @@ impl Probe {
                 lfence_serializing: lfence_always_serializing(),
                 tsc_hz: hz[1],
                 tsc_spread: hz[2] - hz[0],
-                cpus: 1,
+                cpus: None,
             },
             image,
             st,
@@ -73,11 +74,12 @@ impl Probe {
             saved: Saved::default(),
             pcid: Pcid::Off,
             owned: false,
+            left_tr: None,
         };
         if let Some(mp) = p.mp() {
             let (mut n, mut enabled) = (0usize, 0usize);
             if (mp.get_number_of_processors)(mp, &mut n, &mut enabled) == 0 {
-                p.info.cpus = n;
+                p.info.cpus = Some(n);
             }
         }
         p

@@ -1,0 +1,22 @@
+microcode guest boots after the review fixes; clean build .text c262e752b9d7faf5a0eaabbeee8b816b8566cae32b7a379a19c87d70b7da43eb; boots 6-9 planted, each reverted and the tree compared equal before the next
+mc2 1-real (.text c262e752b9d7faf5a0eaabbeee8b816b8566cae32b7a379a19c87d70b7da43eb, file C18249C6140B175D, 304866 bytes): 18:13:15 free 9626 MB, load 4 %, compilers: 
+end: 18:13:19, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run)
+mc2 2-corrupt (.text c262e752b9d7faf5a0eaabbeee8b816b8566cae32b7a379a19c87d70b7da43eb, file 235A7432ACDCE522, 304866 bytes): 18:13:20 free 9660 MB, load 7 %, compilers: 
+end: 18:13:24, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run)
+mc2 3-none (.text c262e752b9d7faf5a0eaabbeee8b816b8566cae32b7a379a19c87d70b7da43eb, file absent): 18:13:25 free 9672 MB, load 8 %, compilers: 
+end: 18:13:30, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run)
+mc2 4-exact-524288 (.text c262e752b9d7faf5a0eaabbeee8b816b8566cae32b7a379a19c87d70b7da43eb, file 619D0C4DAA2B0B13, 524288 bytes): 18:13:31 free 9667 MB, load 5 %, compilers: 
+end: 18:13:35, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run)
+mc2 5-over-524289 (.text c262e752b9d7faf5a0eaabbeee8b816b8566cae32b7a379a19c87d70b7da43eb, file 60A46F49E4771120, 524289 bytes): 18:13:36 free 9698 MB, load 4 %, compilers: 
+end: 18:13:41, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run)
+mc2 6-planted-A (.text b1b91010c19a1bd341018404228b90aa24e03efde0ab877d471793a891c9bac2, file C18249C6140B175D, 304866 bytes): 18:13:54 free 9829 MB, load 2 %, compilers: 
+end: 18:13:58, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run)
+mc2 7-planted-B1 (.text cfc3fd5f1fd74e054d56cfd3192bee92010aba7ef7d69e1cb25cf42a79975c70, file C18249C6140B175D, 304866 bytes): 18:14:16 free 9782 MB, load 14 %, compilers: 
+end: 18:14:21, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / FAILED: qemu exit code 35 (incomplete run)
+mc2 8-planted-B2 (.text e6a87e6c24f77f339e8d319dae76518dca10951dc7c28b4c31d5b012e5560ea2, file C18249C6140B175D, 304866 bytes): 18:14:30 free 9822 MB, load 8 %, compilers: 
+end: 18:14:35, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / FAILED: qemu exit code 35 (incomplete run)
+mc2 9-planted-C (.text 73d326acc4018af8adc1fe8bc6d2f9c014543aa6cfacbaf58437456205b0fdd3, file C18249C6140B175D, 304866 bytes): 18:14:46 free 9790 MB, load 1 %, compilers: 
+end: 18:14:51, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / FAILED: qemu exit code 35 (incomplete run)
+mc2 10-planted-D expected (written before the build): "second processors could not be listed: WhoAmI failed"; then "no load: the second processors could not be listed"; no "patch level (MSR 0x8b) before phase 1" section, no "microcode load" section, no "cpu 1 (other core)" line anywhere; report ends "== incomplete: see the errors above =="; qemu exit 35.
+mc2 10-planted-D (.text c76b4c7bb5ddacd75d0b5ba72bc54ee356d823ce02bc58eda34a26914ef125cb, file C18249C6140B175D, 304866 bytes): 18:17:43 free 9776 MB, load 8 %, compilers: 
+end: 18:17:47, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / FAILED: qemu exit code 35 (incomplete run)

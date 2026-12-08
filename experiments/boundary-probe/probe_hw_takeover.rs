@@ -9,7 +9,7 @@ use super::{
     probe_user_end, probe_user_start, Pcid, Probe, Space, UserMode, read_cr, rdmsr, REPORT, RW, SFMASK,
     STAR, TSS, TSS_SEL, Tss, tsc, UCODE, UDATA, USER_BASE, USER_DATA, USER_STACK_A,
     USER_STACK_B, USTACK, UPD, UPDPT, UPT, US, PS, CR4_PCIDE, CR4_PGE, CR4_SMAP, CR4_SMEP,
-    write_cr3, write_cr4, wrmsr,
+    write_cr3, write_cr4, wrmsr, read_desc, write_desc,
 };
 
 /// What `release` found and restored.
@@ -25,6 +25,9 @@ pub(super) struct Handover {
     /// `DE_CFG` restored and read back: `None` if the probe left it
     /// unchanged.
     de_cfg: Option<bool>,
+    /// `SPEC_CTRL` restored and read back at the release: `None` if it
+    /// already held the firmware's value.
+    spec_ctrl: Option<bool>,
 }
 
 impl Handover {
@@ -36,7 +39,7 @@ impl Handover {
         } else {
             self.ist_gates == Some(0)
         };
-        tr && self.de_cfg != Some(false)
+        tr && self.de_cfg != Some(false) && self.spec_ctrl != Some(false)
     }
 }
 
@@ -57,6 +60,11 @@ impl fmt::Display for Handover {
             None => write!(f, "; DE_CFG not changed by the probe")?,
             Some(true) => write!(f, "; DE_CFG restored and read back")?,
             Some(false) => write!(f, "; DE_CFG NOT restored (write refused or read-back mismatch)")?,
+        }
+        match self.spec_ctrl {
+            None => {}
+            Some(true) => write!(f, "; SPEC_CTRL restored at release and read back")?,
+            Some(false) => write!(f, "; SPEC_CTRL NOT restored (write refused or read-back mismatch)")?,
         }
         write!(f, "; global translations flushed")
     }
@@ -94,6 +102,23 @@ impl Probe {
             asm!("mov {0:x}, fs", out(reg) s.fs, options(nomem, nostack));
             asm!("mov {0:x}, gs", out(reg) s.gs, options(nomem, nostack));
             asm!("str {0:x}", out(reg) s.tr, options(nomem, nostack));
+            // A later take: TR may hold the selector the probe left there
+            // because the firmware had none, or a TSS the firmware has
+            // loaded since. The type field of the firmware's current GDT
+            // entry tells a busy TSS apart; it is read as one byte, so its
+            // address need not be aligned.
+            let sel = (s.tr & !7) as u64;
+            let desc_type = (s.tr != 0 && sel + 7 <= s.gdtr.limit as u64)
+                .then(|| ((s.gdtr.base + sel + 5) as *const u8).read_volatile() & 0xF);
+            match crate::handover::task_register(s.tr, self.left_tr, desc_type) {
+                crate::handover::TaskRegister::Firmware(tr) => s.tr = tr,
+                crate::handover::TaskRegister::ProbeLeft => s.tr = 0,
+                crate::handover::TaskRegister::Ambiguous => {
+                    // Nothing has been changed yet.
+                    interrupts_restore(s.rflags);
+                    return Err("task register holds the probe's old selector, but the firmware's GDT has a busy TSS there");
+                }
+            }
             s.cr3 = read_cr(3);
             s.cr4 = read_cr(4);
             s.efer = rdmsr(EFER);
@@ -173,12 +198,13 @@ impl Probe {
     /// and the system-call registers. Interrupts come back last.
     pub(super) fn release(&mut self) -> Handover {
         let limit = if self.info.pdpe1gb { 512u64 << 30 } else { 4u64 << 30 };
-        let mut h = Handover { tr: self.saved.tr, tr_now: 0, ist_gates: None, tr_loaded: false, de_cfg: None };
+        let mut h = Handover { tr: self.saved.tr, tr_now: 0, ist_gates: None, tr_loaded: false, de_cfg: None, spec_ctrl: None };
         if !self.owned {
             return h;
         }
         // Needs the probe's interrupt table, for a #GP-safe MSR write.
         h.de_cfg = self.restore_mitigations();
+        h.spec_ctrl = self.restore_spec_ctrl();
         unsafe {
             let s = &self.saved;
             write_cr3(pml4(0));
@@ -192,7 +218,7 @@ impl Probe {
             if idt_base + idt_limit < limit {
                 let mut n = 0u32;
                 for v in 0..(idt_limit + 1) / 16 {
-                    let lo = ((idt_base + 16 * v) as *const u64).read_volatile();
+                    let lo = read_desc(idt_base + 16 * v);
                     if lo & (1 << 47) != 0 && (lo >> 32) & 7 != 0 {
                         n += 1;
                     }
@@ -205,8 +231,8 @@ impl Probe {
             let sel = (s.tr & !7) as u64;
             let tr_ok = s.tr != 0 && sel + 15 <= gdt_limit && gdt_base + sel + 16 <= limit;
             if tr_ok {
-                let d = (gdt_base + sel) as *mut u64;
-                d.write_volatile(d.read_volatile() & !(1 << 41));
+                let d = gdt_base + sel;
+                write_desc(d, read_desc(d) & !(1 << 41));
             }
 
             // Clearing PGE flushes every translation, the probe's global
@@ -232,6 +258,7 @@ impl Probe {
             asm!("str {0:x}", out(reg) h.tr_now, options(nomem, nostack));
             interrupts_restore(s.rflags);
         }
+        self.left_tr = crate::handover::left_after_release(self.saved.tr, h.tr_now);
         self.owned = false;
         h
     }

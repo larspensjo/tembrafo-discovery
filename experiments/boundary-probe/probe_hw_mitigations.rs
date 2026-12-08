@@ -24,8 +24,8 @@ const SRSO_AREA_LEN: usize = 4 << 20;
 static mut SRSO_AREA: [u8; SRSO_AREA_LEN] = [0; SRSO_AREA_LEN];
 
 unsafe extern "sysv64" {
-    fn probe_rdmsr_safe(msr: u32, out: *mut u64) -> u64;
-    fn probe_wrmsr_safe(msr: u32, value: u64) -> u64;
+    pub(super) fn probe_rdmsr_safe(msr: u32, out: *mut u64) -> u64;
+    pub(super) fn probe_wrmsr_safe(msr: u32, value: u64) -> u64;
     static probe_untrain_sites: [u64; 4];
     static probe_thunk_sites: [u64; 2];
     fn probe_part_ret();
@@ -49,9 +49,11 @@ pub struct MitEnv {
     pub de_cfg: Option<u64>,
     pub de_cfg_now: Option<u64>,
     /// `SPEC_CTRL` as found; whether a write setting STIBP and SSBD was
-    /// accepted, and what read back after it (the original value is
-    /// restored before any timing).
+    /// accepted, and what read back after it; whether the original value
+    /// was then restored and read back (`spec_ctrl_writable`, which gates
+    /// the timing row).
     pub spec_ctrl: Option<u64>,
+    pub spec_ctrl_accepted: bool,
     pub spec_ctrl_writable: bool,
     pub spec_ctrl_set: Option<u64>,
     /// Writes to `PRED_CMD` accepted: IBPB (bit 0) and SBPB (bit 7). Linux
@@ -109,7 +111,7 @@ macro_rules! time_calls {
 
 impl Probe {
     /// `rdmsr` that returns `None` on a #GP. Only while the probe owns the CPU.
-    fn rdmsr_safe(&self, msr: u32) -> Option<u64> {
+    pub(super) fn rdmsr_safe(&self, msr: u32) -> Option<u64> {
         if !self.owned {
             return None;
         }
@@ -118,7 +120,7 @@ impl Probe {
     }
 
     /// `wrmsr` that returns `false` on a #GP. Only while the probe owns the CPU.
-    fn wrmsr_safe(&self, msr: u32, v: u64) -> bool {
+    pub(super) fn wrmsr_safe(&self, msr: u32, v: u64) -> bool {
         self.owned && unsafe { probe_wrmsr_safe(msr, v) } == 0
     }
 
@@ -141,11 +143,18 @@ impl Probe {
             // The exact value the timed loop writes, through the
             // recoverable writer; then the original value back.
             e.spec_ctrl_writable = self.wrmsr_safe(MSR_SPEC_CTRL, v | SPEC_CTRL_STIBP_SSBD);
+            e.spec_ctrl_accepted = e.spec_ctrl_writable;
             if e.spec_ctrl_writable {
+                // From here the register may differ from the firmware's
+                // value until a restore is read back; `release` retries.
+                self.saved.spec_ctrl = Some(v);
                 e.spec_ctrl_set = self.rdmsr_safe(MSR_SPEC_CTRL);
+                let restored = self.wrmsr_safe(MSR_SPEC_CTRL, v) && self.rdmsr_safe(MSR_SPEC_CTRL) == Some(v);
+                if restored {
+                    self.saved.spec_ctrl = None;
+                }
+                e.spec_ctrl_writable = restored;
             }
-            e.spec_ctrl_writable &= self.wrmsr_safe(MSR_SPEC_CTRL, v)
-                && self.rdmsr_safe(MSR_SPEC_CTRL) == Some(v);
         }
         e.ibpb = self.wrmsr_safe(MSR_PRED_CMD, PRED_CMD_IBPB);
         e.sbpb = self.wrmsr_safe(MSR_PRED_CMD, PRED_CMD_SBPB);
@@ -193,6 +202,14 @@ impl Probe {
     pub(super) fn restore_mitigations(&mut self) -> Option<bool> {
         let v = self.saved.de_cfg.take()?;
         Some(self.wrmsr_safe(MSR_DE_CFG, v) && self.rdmsr_safe(MSR_DE_CFG) == Some(v))
+    }
+
+    /// Puts `SPEC_CTRL` back if a write of the probe's was accepted and no
+    /// restore has been read back since. `None` if there was nothing to
+    /// restore; otherwise whether the register now holds the saved value.
+    pub(super) fn restore_spec_ctrl(&mut self) -> Option<bool> {
+        let v = self.saved.spec_ctrl.take()?;
+        Some(self.wrmsr_safe(MSR_SPEC_CTRL, v) && self.rdmsr_safe(MSR_SPEC_CTRL) == Some(v))
     }
 }
 

@@ -1,0 +1,9 @@
+microcode guest boots, BOOTX64.EFI .text e7cd7f21c98053a3c9d2ab8a2751109df75342b200a377cbf1894145f36b3697
+mc boot 1 (real, file C18249C6140B175D): 17:21:52 free 10754 MB, load 5 %, compilers: 
+end: 17:21:57, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run), compilers after: 
+mc boot 2 (corrupt, file 235A7432ACDCE522): 17:21:58 free 10761 MB, load 9 %, compilers: 
+end: 17:22:03, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run), compilers after: 
+mc boot 3 (none, file absent): 17:22:04 free 10768 MB, load 9 %, compilers: 
+end: 17:22:08, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run), compilers after: 
+mc boot 4 (planted, .text e3b61e79be670b938c7864bb62b013b5dcc6227f5d411069af4ce84bc9e949c9, file C18249C6140B175D): 17:23:10 free 10826 MB, load 8 %, compilers: 
+end: 17:23:15, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run), compilers after: 

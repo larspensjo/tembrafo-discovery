@@ -118,6 +118,14 @@ hypervisor passes on, which may differ from bare metal.
 - CPUID leaf 7 reports the CET shadow stack but not PKU. Whether PKU is
   absent or hidden by the hypervisor was not checked; compiler tables
   list it for Zen 3.
+- *Bare metal, 2026-12-07 evening* (boundary probe,
+  [results](experiments/boundary-probe/README.md#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25)):
+  CPUID 8000_0008h EBX reads `0x111ef657` and 8000_0021h EAX
+  `0x0000004d`, both unchanged by loading `0x0a201211`. An SBPB write to
+  `PRED_CMD` faults on the firmware's `0x0a201205` and is accepted on
+  `0x0a201211`, so by Linux v7.3's test only the newer revision carries
+  the IBPB extension against Inception. The load on one SMT thread
+  changed its sibling's reported revision too.
 
 The CPUID values come from [`scripts/cpuid-features.rs`](scripts/cpuid-features.rs),
 which prints the leaves and subleaves above; rerun it on bare metal to

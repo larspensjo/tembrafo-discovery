@@ -6,25 +6,41 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 impl Probe {
     /// One sibling thread of the boot processor's core and one other
-    /// core, as the firmware reports them.
-    pub fn ap_targets(&self) -> [Option<Target>; 2] {
+    /// core, as the firmware reports them. `None` in a slot means the
+    /// firmware reported no such processor; an error means it could not
+    /// be asked. Called once per boot, so that both phases and the
+    /// microcode load use the same processors.
+    pub fn ap_targets(&self) -> Result<[Option<Target>; 2], FwError> {
         let mut out = [None, None];
-        let Some(mp) = self.mp() else { return out };
+        let Some(mp) = self.mp() else { return Err(FwError { what: "no MP services", status: 0 }) };
         let mut me = 0usize;
-        if (mp.who_am_i)(mp, &mut me) != 0 {
-            return out;
+        let s = (mp.who_am_i)(mp, &mut me);
+        if s != 0 {
+            return Err(FwError { what: "WhoAmI failed", status: s });
         }
         let mut info: ProcessorInfo = unsafe { core::mem::zeroed() };
-        if (mp.get_processor_info)(mp, me, &mut info) != 0 {
-            return out;
+        let s = (mp.get_processor_info)(mp, me, &mut info);
+        if s != 0 {
+            return Err(FwError { what: "GetProcessorInfo for the boot processor failed", status: s });
         }
         let (pkg, core) = (info.package, info.core);
-        for n in 0..self.info.cpus {
+        // A checked count: without it the topology is unknown, and no
+        // second processor may be taken as absent.
+        let (mut cpus, mut enabled) = (0usize, 0usize);
+        let s = (mp.get_number_of_processors)(mp, &mut cpus, &mut enabled);
+        if s != 0 {
+            return Err(FwError { what: "GetNumberOfProcessors failed", status: s });
+        }
+        for n in 0..cpus {
             if n == me {
                 continue;
             }
             let mut i: ProcessorInfo = unsafe { core::mem::zeroed() };
-            if (mp.get_processor_info)(mp, n, &mut i) != 0 || i.status & 0x2 == 0 {
+            let s = (mp.get_processor_info)(mp, n, &mut i);
+            if s != 0 {
+                return Err(FwError { what: "GetProcessorInfo failed", status: s });
+            }
+            if i.status & 0x2 == 0 {
                 continue; // not enabled
             }
             let same_core = i.package == pkg && i.core == core;
@@ -35,7 +51,7 @@ impl Probe {
                 out[1] = Some(Target { number: n, relation: "other core" });
             }
         }
-        out
+        Ok(out)
     }
 
     /// Request and reply between this processor and `cpu` over two cache

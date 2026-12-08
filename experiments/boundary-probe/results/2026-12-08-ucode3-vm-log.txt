@@ -1,0 +1,29 @@
+Review of 2026-12-08, guest boots of the fixed loader. Expected lines, written before any of these builds (Hyper-V reads the patch level as 0xffffffff):
+mc3 1-clean-real expected: "boot processor ... not written (level too high), after 0xffffffff"; "REFUSED: phase 2 needs ..."; ends "== done: phase 1 only; phase 2 refused, see the microcode load above =="; qemu exit 33.
+mc3 2-clean-none expected: "no microcode file on the boot volume; no load, phase 1 only"; ends "== done =="; qemu exit 33.
+mc3 3-planted-P1 expected: boot processor "written, after 0x0a201211" (or "write refused (#GP)" if Hyper-V faults the write); "cpu 1 (other core) ... not written (level too high), after 0xffffffff"; "PARTIAL: phase 2 cannot run, but a processor's level changed or may have; ..."; "  boot processor ... level changed, now 0x0a201211", no cpu 1 in that list; ends "== incomplete: partial microcode update, phase 2 not run; ..."; qemu exit 35.
+mc3 4-planted-P2 expected: "second processors could not be listed: GetNumberOfProcessors failed"; "no load: the second processors could not be listed"; no patch-level or microcode-load section, no "cpu 1" line; ends "== incomplete: see the errors above =="; qemu exit 35.
+mc3 5-planted-P3 expected: "... original restored and read back: false"; no "SPEC_CTRL write (STIBP+SSBD)" timing row; "handover failed: ... SPEC_CTRL NOT restored (write refused or read-back mismatch) ..."; "no load: phase 1 did not complete; see the first error above"; ends "== incomplete: see the errors above =="; qemu exit 35.
+mc3 6-planted-P4 expected: "opening the file failed (EFI status 0x8000000000000007); no load, phase 1 only; the run is incomplete"; no patch-level section, no "=== phase 1 of 2" header; ends "== incomplete: see the errors above =="; qemu exit 35.
+mc3 1-clean-real (.text f0d27271b790e766b0c9b9267b2dd148e27828e7196b73a5150afff648a39b82, file C18249C6140B175D, 304866 bytes): 07:41:40 free 11924 MB, load 14 %, compilers: 
+end: 07:41:46, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run)
+mc3 2-clean-none (.text f0d27271b790e766b0c9b9267b2dd148e27828e7196b73a5150afff648a39b82, file absent): 07:41:55 free 11728 MB, load 23 %, compilers: 
+end: 07:42:00, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run)
+mc3 3-planted-P1 (.text d71854b48e0e12367b48bb13f13aa3e721cf31f9294edfc5ddfdc6378fa2aa45, file C18249C6140B175D, 304866 bytes): 07:42:15 free 11768 MB, load 5 %, compilers: 
+end: 07:42:19, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / FAILED: qemu exit code 35 (incomplete run)
+mc3 4-planted-P2 (.text 57a51600f1ce100e437623b96f20e5126043efc9acbb4e0bff1862464bdb4f86, file C18249C6140B175D, 304866 bytes): 07:42:34 free 11665 MB, load 3 %, compilers: 
+end: 07:42:38, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / FAILED: qemu exit code 35 (incomplete run)
+mc3 5-planted-P3 (.text 97af4f4df9d0ad851883a42ab9c346020498ecac539d530dc52caec302ff698e, file C18249C6140B175D, 304866 bytes): 07:42:53 free 11620 MB, load 10 %, compilers: 
+end: 07:42:58, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / FAILED: qemu exit code 35 (incomplete run)
+mc3 6-planted-P4 (.text 0eb7961b0afb9845bd58860554d7f958974f090c89f9b2ffca6f77dc985fd733, file C18249C6140B175D, 304866 bytes): 07:43:17 free 11695 MB, load 5 %, compilers: 
+end: 07:43:21, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / FAILED: qemu exit code 35 (incomplete run)
+Rebuild after the SPEC_CTRL skip reason was corrected (each case now names its own cause). Expected lines, written before the boots of the new clean build (.text a062c0fb...):
+mc3 7-clean-real expected: as boot 1: "boot processor ... not written (level too high), after 0xffffffff"; "REFUSED: ..."; "SPEC_CTRL write (STIBP+SSBD)" timed (a "per op ns" row, not skipped); ends "== done: phase 1 only; phase 2 refused, see the microcode load above =="; qemu exit 33.
+mc3 8-clean-none expected: as boot 2: "no microcode file on the boot volume; no load, phase 1 only"; SPEC_CTRL row timed; ends "== done =="; qemu exit 33.
+mc3 9-planted-P3 expected: as boot 5, but the row reads "SPEC_CTRL write (STIBP+SSBD)  skipped: the write was accepted, but the original value was not restored and read back"; "handover failed: ... SPEC_CTRL NOT restored ..."; "no load: phase 1 did not complete; ..."; ends "== incomplete: see the errors above =="; qemu exit 35.
+mc3 7-clean-real (.text a062c0fb02eb78c53e931dc77624ce51d80e2025ef8fb05b468885171350ee49, file C18249C6140B175D, 304866 bytes): 07:44:39 free 11529 MB, load 8 %, compilers: 
+end: 07:44:44, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run)
+mc3 8-clean-none (.text a062c0fb02eb78c53e931dc77624ce51d80e2025ef8fb05b468885171350ee49, file absent): 07:44:45 free 11555 MB, load 10 %, compilers: 
+end: 07:44:49, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / qemu exit code 33 (complete run)
+mc3 9-planted-P3 (.text d407ae803327436ef65a1bd659c0f3873547bcc03e00d95fc992b16f6cdbc6ae, file C18249C6140B175D, 304866 bytes): 07:44:57 free 11568 MB, load 5 %, compilers: 
+end: 07:45:02, C:\Program Files\qemu\qemu-system-x86_64.exe: warning: Ignoring request for interrupt vector 0 / FAILED: qemu exit code 35 (incomplete run)

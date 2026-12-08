@@ -3,9 +3,10 @@
 # owner wants builds to run even when memory is short ("It is fine if
 # applications are paged"), so a low figure is reported, not refused.
 # Run from this directory:
-#   .\build.ps1            # both
-#   .\build.ps1 -Only uefi # or native, or check (host-target object, no link)
-param([ValidateSet('all', 'uefi', 'native', 'check')][string]$Only = 'all')
+#   .\build.ps1            # all three
+#   .\build.ps1 -Only uefi # or native, or check (host-target object, no link),
+#                          # or ucode (parser and handover tests, then ucode_tool)
+param([ValidateSet('all', 'uefi', 'native', 'check', 'ucode')][string]$Only = 'all')
 
 function Invoke-GuardedRustc {
     $freeMb = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
@@ -27,4 +28,14 @@ if ($Only -in 'all', 'uefi') {
 }
 if ($Only -in 'all', 'native') {
     Invoke-GuardedRustc --edition 2024 -C opt-level=3 -D warnings native.rs -o build\native.exe
+}
+if ($Only -in 'all', 'ucode') {
+    # The microcode parser's tests run before its tool is built.
+    Invoke-GuardedRustc --edition 2024 -D warnings --test ucode_test.rs -o build\ucode_test.exe
+    .\build\ucode_test.exe
+    if ($LASTEXITCODE -ne 0) { throw "ucode_test failed" }
+    Invoke-GuardedRustc --edition 2024 -D warnings --test handover_test.rs -o build\handover_test.exe
+    .\build\handover_test.exe
+    if ($LASTEXITCODE -ne 0) { throw "handover_test failed" }
+    Invoke-GuardedRustc --edition 2024 -C opt-level=3 -D warnings ucode_tool.rs -o build\ucode_tool.exe
 }

@@ -262,119 +262,155 @@ the probe loads the TSA microcode itself.
 [Mitigation rows](experiments/boundary-probe/README.md#mitigation-rows-in-the-guest-2026-12-07-r25) ·
 [Verdict](research/security/application.md#mitigation-verdict-guest)
 
+On the evening of 2026-12-07 the probe ran on bare metal with its
+microcode loader, which the owner's review of the same day had made
+stricter. It timed every row on the firmware's `0x0a201205`, loaded
+`0x0a201211` on the three processors it measures (the SMT sibling read
+the new level before its own write), and timed every row again. With the
+TSA fix, VERW took about 145 ns instead of 2.5 ns. A policy-A system call
+rose from 20 to 189 ns (mean), a batch of nineteen requests at the 10 ns
+yardstick, and a policy-A round trip into another address space from 160
+to 985 ns, a batch of ninety-nine: one such round trip costs about a
+whole 1 µs request. On the old microcode, in the same boot, the same
+crossings cost 44 and 587 ns. The new microcode also accepts SBPB, which
+by Linux's test means the IBPB extension against Inception. The guest
+had overstated the round trip on the old microcode (666–709 ns). One
+boot only.
+[Bare-metal rows](experiments/boundary-probe/README.md#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25) ·
+[Verdict](research/security/application.md#mitigation-verdict-bare-metal)
+
+At about 20:40 the same evening the owner kept the two-paths decision
+unchanged and confirmed the crossing rates as the next measurement, on
+the Meridian game and a complete build.
+[Answer](research/security/application.md#open-owner-questions)
+
+On 2026-12-08 a second review of the staged loader raised twelve
+findings; all held and were fixed. A load that changed some processors
+but not all now ends as an incomplete run instead of a clean refusal; a
+failed processor count, a failed `SPEC_CTRL` restore and a firmware
+error while reading the microcode file now make the run incomplete; a
+later takeover honours a task register the firmware loaded since. Four
+native tests failed first, and nine guest boots, five of them with a
+planted fault, ended as written down beforehand. The fixed probe has
+run only in the guest. The owner answered "A": no bare-metal re-run now,
+so the evening's figures stay tied to the build that produced them.
+[Review results](experiments/boundary-probe/README.md#review-of-2026-12-08) ·
+[Answer](research/security/application.md#open-owner-questions)
+
 ## Next step
 
-**Time the required mitigations at the boundaries (R25, I19, R05, R06).**
-*Proposed on 2026-12-07 by the session that ran R25 and taken up the
-same day. Items 1, 2 and 4 are done for the guest, with the review fixes
-of that day. On item 3 the owner answered "A" at 15:10: the probe loads
-`0x0a201211` itself, for that boot only, under three conditions the
-orchestration session set
-([answer and conditions](research/security/application.md#open-owner-questions)).
-Next: check whether the Ubuntu image on the stick holds AMD's family-19h
-microcode file (if not, ask before any download), write the loader, test
-its parsing and refusal path in the guest, then the bare-metal boot,
-which needs the owner's word and the orchestration session's all-clear.
-Item 5 follows the bare-metal run. A VM run needs the orchestration
-session's go.*
+**Count how often the selected applications cross (R05, R06).**
+*Confirmed by the owner on 2026-12-07 at about 20:40 (answer "A",
+[recorded](research/security/application.md#open-owner-questions)): the
+two-paths decision of 2026-12-03 stands unchanged, and crossing rates
+are the next measurement. The owner named the workloads: the Meridian
+game (the OML engine with the spaceship bundle) and a compiler run or a
+complete build. The design was proposed to the orchestration session the
+same evening and accepted with conditions: the build is the
+discord-wrapper workspace at a committed revision in a folder that session
+prepares, with its own scratch target directory; no symbol download for
+now; trace files stay under `%TEMP%` and only aggregates reach the
+repository. The counter sampler, the analysis tool and the administrator
+script are written, and the counter pilot on a small rustc build ran the
+same evening ([experiment](experiments/crossing-rates/README.md)).
+The owner then ran a 30 s test trace, on which the trace analysis was
+written and tested, and two traces of ordinary desktop load (many
+applications open, user active; not an idle baseline): about 187,000
+system calls per second machine-wide, 3.5 % of one core at 189 ns, led by
+Task Manager. Three untraced release builds of discord-wrapper followed
+the same night: 89–94 s each, about 2 million I/O operations (0.35 % of
+the build's CPU if each became a 985 ns round trip). They exposed a
+pid-reuse fault in the analysis, fixed in `crossings.rs` and, on
+2026-12-08, in `etw.rs`. The two traced builds (B1, B2) ran on the
+morning of 2026-12-08 with the owner's elevated shell; the owner's
+Discord reader was open during both. The owner's review of the
+crossing-rate tools the same morning raised eight findings, among them
+faults in the trace script's cleanup and the sampler's start condition,
+and asked for the build figures to be relabelled as a model calculation
+rather than a bound. No further capture runs until the two script
+findings are fixed and tested; then Meridian, at a time the
+orchestration session gives.*
 
-Question: on the workstation's Ryzen 7 5800X3D, what do the Zen 3
-mitigations that a kernel must apply between hostile applications add
-to a system call and to a round trip into another address space? With
-them, which crossings still fit on every request at the 1 % yardstick,
-and how large must a batch be for the rest?
+Question: how often do a game, a complete build and the idle machine
+cross into the kernel and into what would be another application or
+service on Tembrafo, per second, per frame and per compiled crate? At
+the bare-metal costs (policy A with the TSA microcode: 189 ns per system
+call, 985 ns per round trip into another address space), what share of
+the run time would those crossings take, and does the wall-less path's
+saving exceed the 1 % yardstick for either workload?
 
-### Why this step (evaluation of 2026-12-07)
+### Why this step
 
-The [two-paths decision](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)
-waited for the probe and R25. Both have reported. R25 settled the
-wall-less path's confidentiality: none on Zen 3, so the
-[accepted weakness](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)
-applies. What it could not settle is the price of walls: the probe ran
-without mitigations, and R25 found the required ones and published costs
-of their parts on other Zen 3 chips, but no complete crossing. Three candidates were compared:
-
-1. **Mitigation rows in the boundary probe.** Paired rows for a complete
-   system call and a complete address-space round trip under each
-   mitigation policy, with the parts kept only for attribution. The code is a
-   small change to an existing probe, the guest run needs one go, and
-   the bare-metal run joins the USB session. It gives the wall side of
-   the decision with the costs a real kernel pays.
-2. **Crossing rates of the selected applications.** The other unknown
-   in the decision: how often games, inference and builds cross. It
-   needs administrator tracing on Windows or a Linux live system, and
-   the rates only approximate what the apps would do on Tembrafo's
-   interface.
-3. **The other four security angles (I17, R27, R28, R29).** Literature
-   only, and needed for the threat-model synthesis, but none gates the
-   two-paths decision.
-
-Recommendation: the mitigation rows, run in the guest now and on bare
-metal with the USB stick. On 2026-12-07 the owner prepared a Verbatim
-64 GB stick with three partitions: the probe, an Ubuntu 26.04.1 live
-system and a backup partition that also holds the Linux collection
-script. Both boots ran that day with the current probe, before the
-mitigation rows exist. The CPU reports no PCID, so there are no PCID
-rows to take, and the firmware loads microcode `0x0a201205`, below the
-TSA revision ([results](experiments/boundary-probe/README.md#bare-metal-run-on-2026-12-07)).
+The [mitigation verdict](research/security/application.md#mitigation-verdict-bare-metal)
+priced the walls: on bare metal, with the microcode that closes TSA, a
+policy-A system call costs about 189 ns and a round trip into another
+address space about 985 ns. The wall-less path would replace these with
+calls of about 1 ns. Whether that saving matters depends only on how
+often the selected applications cross, which nobody has measured on this
+machine. The owner expects a game's many GPU calls to matter; whether a
+Vulkan frame crosses into the kernel for each call or only at submission
+and presentation is to be measured, not assumed.
 
 ### What is settled
 
 - **Owner decisions.** Hardware walls first for every application; the
-  wall-less path waits for the probe and R25, and both have now reported
-  ([decision](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first)).
-  Speculative leaks among wall-less apps are an accepted, documented
-  weakness; leaks of the kernel's or walled apps' secrets are not
+  wall-less path is decided after the probe and R25, and on 2026-12-07
+  the owner kept that unchanged after both the R25 verdict and the
+  bare-metal costs
+  ([decision](decision-log.md#2026-12-03---two-application-paths-hardware-walls-first),
+  [answer](research/security/application.md#open-owner-questions)).
+  Speculative leaks among wall-less apps are an accepted weakness
   ([decision](decision-log.md#2026-12-06---speculative-leaks-between-wall-less-apps-are-an-accepted-weakness)).
-  On 2026-12-07 the owner confirmed that R25 leaves the two-paths
-  decision unchanged
-  ([answer](research/security/application.md#wall-less-apps-no-published-confidentiality-on-zen-3)).
-- **R25's verdict.** The required mitigations per crossing, the exact
-  weakness of the wall-less path, and the proposed measurement
-  ([verdict](research/security/application.md#shared-hardware-leaks-on-the-workstation-r25-r26-i19)).
-- **The probe.** Paired rows alternate within one run, block means are
-  the sustained cost, and builds are identified by their `.text` hash
-  ([README](experiments/boundary-probe/README.md)).
+- **The costs to multiply by.** Bare metal, one boot, against the same
+  path unprotected
+  ([results](experiments/boundary-probe/README.md#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25)):
+  system call 20 → 189 ns (44 ns on the old microcode), round trip into
+  another address space 160 → 985 ns (587 ns), a call into another
+  component about 1 ns.
+- **Tools on this machine** (checked 2026-12-07): `typeperf`, `logman`,
+  `tracerpt` and `wpr` ship with Windows; the Windows Performance Toolkit
+  10.0.26100 (`xperf`, `wpa`) is already installed, so nothing needs
+  installing. The counters are localized (sv-SE), for example
+  `\System\Systemanrop per sekund` and `\Tråd(*)\Kontextbyten/s`.
 
-### What the step should produce
+### What the step should produce (proposed)
 
-1. The rows of the
-   [proposed measurement](research/security/application.md#mitigation-measurement),
-   paired like the capability check, keeping `unsafe` in the probe's
-   marked hardware files.
-2. A guest run after the orchestration session's go. Report whether
-   Hyper-V intercepts the MSR writes; if it does, the guest figures for
-   IBPB and `SPEC_CTRL` are the hypervisor's, not the CPU's.
-3. A bare-metal run of the mitigation rows from the stick
-   ([checklist](experiments/boundary-probe/README.md#the-boot-checklist-as-it-ran)).
-   Copy the new `BOOTX64.EFI` to `PROBE` and the earlier report off it
-   first. The firmware loaded `0x0a201205` on 2026-12-07, below the TSA
-   revision `0x0a201211`, and the probe loads no microcode, so VERW
-   would be timed without its clearing effect. The owner chose on
-   2026-12-07 that the probe loads the microcode itself (status above).
-   Record the revision of every run.
-4. Results in the probe's README, and the verdict in the
-   [security candidates](research/security/application.md) and the
-   [probe verdict](research/isolation/application.md#boundary-probe-r05-r06):
-   the sustained mean of each complete crossing against the 10 ns
-   yardstick, and the smallest batch that keeps it under 1 % of a core.
-   The verdict assumes hostile domains may follow each other on a core
-   without a cache flush, until the owner answers the threat-model
-   question.
-5. Ask the owner whether the mitigated costs change the two-paths
-   decision; after R25 the owner kept it unchanged; the price of walls
-   with mitigations is still unmeasured. Do not add a decision-log entry unless the owner accepts
-   one.
+1. **Counters, no administrator rights:** per process and per second,
+   context switches (from `\Tråd(*)`), I/O operations and page faults
+   (from `\Process(*)`), GPU engine running time, and system-wide the
+   system calls and disk transfers. Windows counts system calls only
+   system-wide.
+2. **Kernel tracing, run by the owner in an administrator shell after
+   the orchestration session has read the commands:** per process, system
+   calls (`SYSCALL`), context switches, file and disk I/O, process
+   creation and virtual allocation, and the DirectX kernel's GPU
+   submissions, presents and synchronization (`wpr` GPU profile). System
+   calls are traced only in short windows, and each workload also runs
+   without tracing and with tracing but without `SYSCALL`, so the
+   tracing's own cost shows as the difference; a window with lost
+   events is flagged.
+3. **Workloads:** an idle baseline; Meridian, started by the owner after
+   its load, in a steady scene, with frames counted from its presents;
+   and a clean release build of one lane's Rust workspace, which the
+   orchestration session arranges, counted per compiled unit.
+4. **The GPU answer:** system calls and kernel GPU submissions per
+   frame, on the render thread and in total, with the hardware GPU
+   scheduling state recorded.
+5. **Results** in a new `experiments/crossing-rates/` README: crossings
+   per second, per frame and per crate, times the probe's costs, as a
+   share of the run time, with the spread over windows and repeats. Which
+   Windows operation would become a cross-application call on Tembrafo
+   is an assumption, stated per row. The verdict goes to the
+   [probe verdict](research/isolation/application.md#boundary-probe-r05-r06).
+6. Ask the owner whether the rates change the two-paths decision. No
+   decision-log entry unless the owner accepts one.
 
 ### Reading order
 
 1. This section and [where things stand](#where-things-stand).
-2. The [R25 verdict](research/security/application.md#shared-hardware-leaks-on-the-workstation-r25-r26-i19)
-   and the [Zen 3 table](research/security/research.md#speculative-and-shared-core-leaks-on-zen-3-r25).
-3. The [boundary probe README](experiments/boundary-probe/README.md),
-   its paired capability-check rows and its limits.
-4. The [CPU security features observed](environment.md#cpu-security-features-observed-2026-12-07)
-   in the lab inventory.
+2. The [bare-metal mitigation verdict](research/security/application.md#mitigation-verdict-bare-metal).
+3. The [probe verdict](research/isolation/application.md#boundary-probe-r05-r06)
+   and the [two-paths option](research/isolation/application.md#option-d-two-application-paths).
 
 ### Host rules
 
@@ -411,8 +447,8 @@ Reordered on 2026-12-06, after the owner made maximum performance for
 selected apps a research priority
 ([working assumption](decision-log.md#2026-12-06---maximum-performance-for-selected-apps-is-a-research-priority)).
 The work that gates the wall-less path comes first; on 2026-12-07 R25
-reported, the mitigation rows became the next step, and the bare-metal
-session and crossing rates complete the probe.
+reported, the mitigation rows ran in the guest and on bare metal, and the
+crossing rates became the next step.
 Next comes work on
 the three measured kinds of app: builds (cache and memory, then core
 use, which serves all three), games (GPU placement) and local inference. Each evaluation may reorder,
@@ -429,15 +465,9 @@ the run, the owner confirms it and sets any threshold, as in the
   USB and SATA controllers
   ([results](experiments/boundary-probe/README.md#bare-metal-run-on-2026-12-07)).
   The firmware had no task register, so that restore path is still
-  untested. The mitigation rows' bare-metal run belongs to the next step.
-- **Crossing rates of the selected applications (R05, R06).** Added on
-  2026-12-06. Count the system calls and inter-process messages per
-  second that a game, a local-inference run and a build make, with
-  administrator tracing on Windows or `perf trace` on a Linux live
-  system. Verdict: for each app, the share of a core the probe's
-  crossing costs would take, and whether the wall-less path's saving
-  exceeds the 1 % threshold. Rates on Windows or Linux only approximate
-  what the apps would do on Tembrafo's interface.
+  untested. The mitigation rows ran on bare metal the same evening, with
+  the TSA microcode the probe loads itself
+  ([results](experiments/boundary-probe/README.md#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25)).
 - **The other security angles (I17, R27, R28, R29).** Added on
   2026-12-07, after R25 and R26. Verify the leads for hints that cross
   budgets, DMA isolation, capabilities and the trusted path, give each

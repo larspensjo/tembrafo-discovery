@@ -8,7 +8,9 @@ and which only once per batch? And what does one capability lookup and
 rights check add to the same system call? Since 2026-12-07 (R25): what do
 the Zen 3 mitigations that a kernel must apply between hostile
 applications add to a system call and to a round trip into another
-address space?
+address space? And, for the bare-metal run, with the TSA microcode
+`0x0a201211` that the probe loads itself
+([microcode loader](#microcode-loader-2026-12-07-r25))?
 
 The [handoff](../../handoff.md#next-step) asked for this step because the
 owner's
@@ -21,7 +23,7 @@ The verdict is in the
 
 ## What runs
 
-- `probe.rs`, `probe_hw.rs` and its five `probe_hw_*.rs` children form a small
+- `probe.rs`, `probe_hw.rs` and its six `probe_hw_*.rs` children form a small
   UEFI application. The firmware loads it, and it then takes one CPU over:
   its own GDT, TSS, interrupt table, page tables and `SYSCALL` registers, with
   interrupts off. It runs user code in ring 3 in two address spaces, A and B,
@@ -33,6 +35,10 @@ The verdict is in the
 - `common.rs` is shared by both: the capability check, the component
   calls, the statistics and the formatting. Both builds therefore run the
   same check and the same arithmetic.
+- `ucode.rs` is the microcode file parser and SHA-256, safe code shared by
+  the probe, `ucode_tool.rs` (extracts and checks the file on Windows) and
+  `ucode_test.rs` (its tests); see the
+  [microcode loader](#microcode-loader-2026-12-07-r25).
 
 Each row of the report is a series of samples. A sample opens with
 `lfence; rdtsc; lfence` and closes with `lfence; rdtsc`, so earlier
@@ -186,7 +192,14 @@ image enrolled; see
 
 **Build identifiers.** Two builds of the same source differ only in the
 PE header's time stamp and the debug record, so a build is identified by
-the SHA-256 of its `.text` section. `llvm-objcopy` comes with the rustup
+the SHA-256 of its `.text` section. That hash covers machine code only:
+the loader's approved patch digest and the report strings lie in
+`.rdata`. So the file that goes onto boot media is also recorded by the
+SHA-256 of the whole file, which identifies those exact bytes but not a
+rebuild (two rebuilds of the same source on 2026-12-08 gave file hashes
+`56ba3468…` and `789d6c71…`). Comparing rebuilds across a data change
+would need `.rdata` hashed beside `.text` (review of 2026-12-08,
+finding 12). `llvm-objcopy` comes with the rustup
 component `llvm-tools`:
 
 ```powershell
@@ -201,7 +214,14 @@ llvm-objcopy --dump-section .text=build\text.bin build\esp\EFI\BOOT\BOOTX64.EFI 
 | Commit `95ef8fb`, with the review fixes | `BOOTX64.EFI` | `c721282b9018d55f7d5cdedb05b08c3e8070c7d180123c29150cc62a7f991296` |
 | Commit `95ef8fb` and this revision (`native.rs` and `common.rs` unchanged) | `native.exe` | `0792fa170dc3d6171d352a448413ad42e9c830f0295248498272688b1f85d176` |
 | First mitigation build (R25), superseded: indirect dispatch, policy A's IBPB helper not thunked | `BOOTX64.EFI` | `edee75f715a5925fc68719c25bd8b44a6db191f7ed080e3de6d24532a2f66a88` |
-| This revision, mitigation rows with the review fixes | `BOOTX64.EFI` | `424e8205d9a4ec3cccb87b57cf6cd9d2852f64da38163fb8d22bd726614092b6` |
+| Commit `82fcdf8`, mitigation rows with the review fixes | `BOOTX64.EFI` | `424e8205d9a4ec3cccb87b57cf6cd9d2852f64da38163fb8d22bd726614092b6` |
+| Microcode loader before its review, superseded | `BOOTX64.EFI` | `e7cd7f21c98053a3c9d2ab8a2751109df75342b200a377cbf1894145f36b3697` |
+| The microcode loader with the review fixes of 2026-12-07; ran on bare metal that evening ([below](#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25)). File SHA-256 of the copy on the stick: `440387e78c1bec1fc22d066064c594af9c79795ec686345545a1812c25858bc8` | `BOOTX64.EFI` | `c262e752b9d7faf5a0eaabbeee8b816b8566cae32b7a379a19c87d70b7da43eb` |
+| First build with the fixes of the review of 2026-12-08, superseded (a misleading skip reason, [below](#review-of-2026-12-08)) | `BOOTX64.EFI` | `f0d27271b790e766b0c9b9267b2dd148e27828e7196b73a5150afff648a39b82` |
+| This revision, with the fixes of the review of 2026-12-08; guest-tested only ([below](#review-of-2026-12-08)) | `BOOTX64.EFI` | `a062c0fb02eb78c53e931dc77624ce51d80e2025ef8fb05b468885171350ee49` |
+| Planted test build, not kept: the loader's not-newer check bypassed ([below](#microcode-loader-2026-12-07-r25)) | `BOOTX64.EFI` | `e3b61e79be670b938c7864bb62b013b5dcc6227f5d411069af4ce84bc9e949c9` |
+| Planted test builds after the review, not kept: A, B1, B2, C, D ([below](#microcode-loader-2026-12-07-r25)) | `BOOTX64.EFI` | A `b1b91010c19a1bd341018404228b90aa24e03efde0ab877d471793a891c9bac2`, B1 `cfc3fd5f1fd74e054d56cfd3192bee92010aba7ef7d69e1cb25cf42a79975c70`, B2 `e6a87e6c24f77f339e8d319dae76518dca10951dc7c28b4c31d5b012e5560ea2`, C `73d326acc4018af8adc1fe8bc6d2f9c014543aa6cfacbaf58437456205b0fdd3`, D `c76b4c7bb5ddacd75d0b5ba72bc54ee356d823ce02bc58eda34a26914ef125cb` |
+| Planted test builds for the review of 2026-12-08, not kept: P1–P4 on `f0d27271…`, P3 again on `a062c0fb…` ([below](#review-of-2026-12-08)) | `BOOTX64.EFI` | P1 `d71854b48e0e12367b48bb13f13aa3e721cf31f9294edfc5ddfdc6378fa2aa45`, P2 `57a51600f1ce100e437623b96f20e5126043efc9acbb4e0bff1862464bdb4f86`, P3 `97af4f4df9d0ad851883a42ab9c346020498ecac539d530dc52caec302ff698e`, P4 `0eb7961b0afb9845bd58860554d7f958974f090c89f9b2ffca6f77dc985fd733`, P3 again `d407ae803327436ef65a1bd659c0f3873547bcc03e00d95fc992b16f6cdbc6ae` |
 
 The identifiers were computed from rebuilds on 2026-12-06 after the runs.
 The binaries that ran in the old/new comparison were not kept, so that
@@ -624,7 +644,10 @@ other-space switch block took 175.8–190.0 ns, within the earlier range.
 - Guest only. Who executes the MSR writes is open (above), and the round
   trip carries the guest's nested-paging refill, which bare metal did
   not have ([bare-metal run](#bare-metal-run-on-2026-12-07)).
-- VERW ran without the TSA microcode, and whether this microcode's IBPB
+- VERW ran without the TSA microcode (the guest cannot load it; the
+  [loader](#microcode-loader-2026-12-07-r25) is for the bare-metal run,
+  [measured later](#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25)),
+  and whether this microcode's IBPB
   also flushes return-address predictions against Inception is unknown,
   so the IBPB cost may differ under newer microcode.
 - The probe's paths are minimal: one kernel function return per system
@@ -637,6 +660,259 @@ other-space switch block took 175.8–190.0 ns, within the earlier range.
 - The rows assume hostile domains may follow each other on a core without
   a cache flush, as the R25 verdict does until the owner answers the
   [threat-model question](../../research/security/application.md#threat-model-question-for-the-synthesis).
+
+## Microcode loader, 2026-12-07 (R25)
+
+For the bare-metal run the owner chose on 2026-12-07 that the probe loads
+the TSA microcode `0x0a201211` itself, for that boot only, under three
+conditions the orchestration session set: the file comes from the Ubuntu
+image already on the stick, with its SHA-256 here; the probe loads it on
+every core it uses, reads the revision back on each and refuses to
+measure if the cores differ or the load did not take, reporting the
+revision before and after on each core; and these notes say what the
+guest can and cannot test
+([answer](../../research/security/application.md#open-owner-questions)).
+
+**The file.** On the stick's `LINUXLIVE` partition, `casper/initrd` of
+Ubuntu 26.04.1 LTS (release 20260826) has the MD5 that the image's own
+`md5sum.txt` lists (`021abbb0b79808e03559dd10d0f19771`). Its first,
+uncompressed cpio archive holds `kernel/x86/microcode/AuthenticAMD.bin`,
+the file Linux loads early, a concatenation of AMD's per-family
+containers; the image's manifest lists `amd64-microcode
+3.20251202.1ubuntu2` and `linux-firmware 20260319`. So the probe reads
+this concatenated file, not linux-firmware's
+`amd-ucode/microcode_amd_fam19h.bin` itself; the patch is identified by
+its digest either way. No download was needed.
+
+| Item | Value |
+| --- | --- |
+| `AuthenticAMD.bin` | 304,866 bytes, SHA-256 `c18249c6140b175d6247ecfd1849be550cfd4755729c2287191138876f73c533` |
+| Patch for CPUID `0x00A20F12` | ID `0x0a201211`, in the container at offset 46,666, patch at offset 113,982, 5,568 bytes, `data_code` `09132024`, `processor_rev_id` `0xa212` |
+| Patch SHA-256 | `69a117ecd0f66c95e21ec5591a520a27c4edd5591fbf00ff0888b5e112b6cc27`, equal to the entry for `0xa201211` in Linux v7.3 `arch/x86/kernel/cpu/microcode/amd_shas.c` |
+
+Linux v7.3 requires that digest check on this CPU: its cut-off for
+`0xa2012` revisions is `0xa201212`, and the firmware's `0x0a201205` lies
+below it (`amd.c`, `get_cutoff_revision`, `need_sha_check`). Linux 7.0
+booted from the same stick on 2026-12-07 loaded this patch from this
+initrd: "Updated early from: 0x0a201205", and `/proc/cpuinfo` shows
+`0xa201211` on all sixteen logical processors
+([Linux check](results/2026-12-07-linux-check/dmesg-selected.txt)).
+
+**What the probe does.** It finds the second processors it measures once
+per boot, through the firmware's MP services: the boot processor's SMT
+sibling and one other core. Both phases and the load use these same
+processors. If the firmware cannot be asked (no MP services, or a
+`WhoAmI`, `GetNumberOfProcessors` or `GetProcessorInfo` call fails), the
+run is incomplete and nothing is loaded; a processor the firmware reports as absent or
+disabled is not measured. Before any timing, while the firmware owns the
+machine, it reads `\AuthenticAMD.bin` from its boot volume (at most
+512 KiB; a file of exactly 524,288 bytes is accepted), reports the
+file's SHA-256, and scans the containers as Linux v7.3 does on family
+17h and later (`scan_containers`, `verify_patch`, `mc_patch_matches`): a
+patch matches when the CPUID its ID encodes equals the CPU's, the last
+match in the first container holding one wins, and a malformed or
+chipset-specific section ends its container. Unlike Linux, `ucode.rs`
+bounds-checks every length and accepts a patch only if its SHA-256 is
+listed for its ID (one entry, copied from `amd_shas.c`). It also omits
+one filter: Linux's `verify_patch` skips a patch that lies on the other
+side of the signing cutoff from the running revision
+(`get_cutoff_revision`, `0x0a201212` for this CPU), before matching. With
+the firmware's `0x0a201205` below the cutoff, Linux considers only
+patches at or below it, which `0x0a201211` is. A file holding matching
+patches on both sides of the cutoff could therefore give Linux a usable
+patch and the probe a refusal, if the last match lies above it. The
+probe accepts one known patch and refuses everything else, so the
+difference can only turn a load into a refusal. Only an `EFI_NOT_FOUND`
+from opening the file counts as no file; any other failure to open or
+read it makes the run incomplete. Then:
+
+1. *Levels before phase 1,* only if a patch passed: the patch level (MSR
+   `0x8B`) of every measured processor, read only. If one could not be
+   read, or they differ, nothing is loaded and phase 1 runs alone.
+2. *Phase 1:* every row, on the firmware's microcode.
+3. *Load,* only if phase 1 completed: the probe takes the boot processor
+   again, reads the level, and only if it is lower than the patch ID
+   writes the patch's address, copied to two page-aligned pages, to
+   `PATCH_LOADER` (MSR `0xC0010020`) through the same #GP-safe write as
+   the mitigation MSRs, reads the level back and releases the CPU.
+   Linux's `__apply_microcode_amd` does the same, without a flush on
+   family 19h. Only if that write took and the CPU went back to the
+   firmware as it was does the probe run, on each measured second
+   processor through the firmware's MP services, a read of the level,
+   the write if the level is lower than *or equal to* the patch ID, and a
+   read back. Linux v7.3 writes at an equal level too
+   (`load_ucode_amd_bsp`, `apply_microcode_amd`: "Allow application of
+   the same revision to pick up SMT-specific changes even if the revision
+   of the other SMT thread is already up-to-date").
+4. *Phase 2:* every row again, only if `ucode::decide` allows it: every
+   measured processor read one level before phase 1, below the patch
+   ID; the boot processor's level was still below it just before the
+   write; and every processor accepted the write and reads back the
+   patch ID. If phase 2 cannot run and no processor's level changed (a
+   write the CPU declines, or one it accepts while the level reads back
+   unchanged), the result is `REFUSED`, and the report ends `== done:
+   phase 1 only; phase 2 refused ==`. If a processor's level changed, or
+   a write was accepted and the level after it could not be read, the
+   result is `PARTIAL`: the report lists each such processor and ends
+   `== incomplete: partial microcode update, phase 2 not run …==`,
+   because the processors may disagree until the next reset (review of
+   2026-12-08, finding 1). A file that is absent (`EFI_NOT_FOUND`),
+   oversized, unmatched or mismatching gives phase 1 only, with the
+   reason. An execution error (a firmware call that failed, including
+   opening or reading the file and counting the processors; a processor
+   the firmware did not run the probe's code on; a failed take; or a
+   handover that did not restore the firmware's state, `SPEC_CTRL`
+   included, after phase 1 or after the load) gives `no load` or
+   `FAILED`, and the run ends `== incomplete ==` (`EFI_ABORTED`, QEMU
+   exit 35). The level lasts until the next reset.
+
+Every MSR access outside the probe's own takeover, on the firmware-owned
+boot processor and on the second processors, runs with interrupts off
+under a copy of that processor's interrupt table whose #GP vector enters
+the probe's recovery handler through the current code segment
+(`with_gp_recovery` in `probe_hw_microcode.rs`); the table and the
+interrupt flag are put back afterwards. A refused access is reported as
+`write refused (#GP)` or an unread level, not left to the firmware's
+handler. The report gives, for each processor, the level before phase 1,
+the level just before the write, what was written, and the level after.
+
+Where the firmware has no task register, the probe's TSS selector stays
+in TR after a release. A later `take` therefore decides whose selector
+TR holds with `handover::task_register` (`handover.rs`, tested in
+`handover_test.rs`): the selector the last release left behind means the
+firmware still has none; any other selector is the firmware's own and is
+restored at the release; and the probe's old selector over a busy TSS in
+the firmware's current GDT is ambiguous, so the take is declined. Until
+the review of 2026-12-08 a later take always reused the first take's
+value (finding 5). Firmware descriptor tables are read and written
+without assuming alignment (finding 6).
+
+**Commands.**
+
+```powershell
+.\build.ps1 -Only ucode    # parser and handover tests, then build\ucode_tool.exe
+.\build\ucode_tool.exe extract E:\casper\initrd build\esp\AuthenticAMD.bin
+.\build\ucode_tool.exe check build\esp\AuthenticAMD.bin 00A20F12 0a201205
+```
+
+For the bare-metal run, `AuthenticAMD.bin` goes to the root of `PROBE`,
+beside `EFI\BOOT\BOOTX64.EFI`.
+
+**Tests of the parser.** `ucode_test.rs` checks SHA-256 against FIPS
+180-4 vectors and lengths around the padding boundary, the patch-ID
+encoding, and synthetic files for every refusal: no or truncated
+container, truncated equivalence table, a patch for another stepping or
+family, truncated, short and chipset-specific sections, last match wins,
+an unknown or mismatching digest and an oversized patch, plus the cpio
+walk. These eight tests passed before the review; ten more came with it
+(below). Ten builds that each undo one rule (family
+check, CPUID match, chipset refusal, digest check, unknown-digest
+refusal, size limit, last match wins, short-section check, SHA-256
+padding, cpio padding) each fail at least one test. `ucode_tool check`
+on the real file reports the patch, offsets and digest of the table
+above and refuses `0x00A20F10`'s patch (`0x0a20102e`) for want of a
+known digest.
+
+**First guest boots,** superseded by the review fixes below
+(2026-12-07, 17:21–17:23, build `e7cd7f21…` unless noted, the usual
+VM, 10.75–10.83 GB free, no compiler running; all four
+exited with code 33; [log](results/2026-12-07-ucode-vm-log.txt)):
+
+| Boot | File | What the loader printed | Refused at |
+| --- | --- | --- | --- |
+| [1](results/2026-12-07-ucode-vm-1-real.txt) | The real file | digest matches; after phase 1: "boot processor before 0xffffffff, not written (level not lower than the patch), after 0xffffffff", the other vCPU read only, then `REFUSED` | The not-newer check: Hyper-V reports the level as `0xffffffff`, as in every guest run |
+| [2](results/2026-12-07-ucode-vm-2-corrupt.txt) | One bit of the patch flipped (file `235a7432…`) | "patch 0x0a201211 does not match its known SHA-256 digest; no load, phase 1 only" | The digest check, before phase 1 |
+| [3](results/2026-12-07-ucode-vm-3-none.txt) | None | "no microcode file on the boot volume; no load, phase 1 only" | Reading the file |
+| [4](results/2026-12-07-ucode-vm-4-planted.txt) | The real file, planted build `e3b61e79…` | "boot processor before 0xffffffff, written, after 0xffffffff", the other vCPU read only, then `REFUSED` | The read-back: Hyper-V accepted the `PATCH_LOADER` write without a fault and changed nothing |
+
+Boot 4 ran a build with the not-newer check bypassed, the orchestration
+session's test design. The plant was marked in the tree while it
+existed, went only to the VM's drive, and was then reverted in place;
+the sources' hashes matched those taken before the plant, and the
+rebuild's `.text` hash was `e7cd7f21…` again.
+
+**Review of 2026-12-07.** The owner's review of the staged loader raised
+seven findings; all held against the code and Linux v7.3, and all were
+fixed. Where safe code can express a fix, it moved into `ucode.rs`
+(`read_all`, `boot_writes`, `second_writes`, `uniform`, `decide`) with a
+native test, and a scratch build that undoes only that fix fails the
+test (seven such builds, m1–m7; each fails the test named for it below,
+and m5 also fails `phase2_refused_without_a_real_increase_on_the_boot_processor`).
+Where only the probe can show a fix, a planted build ran once in the
+guest and was caught on the line and exit code written down before the
+boot.
+
+| Finding | Fix | Shown by | Only bare metal can confirm |
+| --- | --- | --- | --- |
+| P1: an SMT sibling that already reads the new level was not written | A second processor is written at a lower or equal level; the boot processor still needs a lower one; phase 2 needs every processor written | Tests `write_rules_follow_linux` (m1), `phase2_refused_for_a_sibling_that_only_reads_back_the_level` (m5) | Whether the sibling reads back the new level before its own write, and that the write at an equal level is accepted: the guest's two vCPUs are separate cores |
+| P1: the processor set was found anew for the load and for each phase | Found once in `efi_main`; a failed firmware call is an error, not an absent sibling; phase 2 needs an entry for every processor | Planted D (boot 10): `WhoAmI` treated as failed; "second processors could not be listed: WhoAmI failed", "no load: the second processors could not be listed", no level or load section, no second-processor line, exit 35. `ap_targets` has one caller, and every other guest report names the same `cpu 1 (other core)` in the level read, both phases' cross-core rows and the load | — |
+| P1: a #GP on a second processor reached the firmware's handler | `with_gp_recovery` on whichever processor makes the access | Planted A (boot 6): the second processor wrote SBPB to `PRED_CMD`, which the guest refuses; "write refused (#GP)", exit 33 | Recovery under the ASUS firmware's interrupt table |
+| P2: the boot processor wrote before the others' levels were read | A read-only level on every processor before phase 1, kept apart from the levels around the write; no load unless they agree | Tests `uniform_needs_every_level_read_and_equal`, `phase2_refused_unless_phase1_levels_were_uniform_and_read` (m3), `phase2_refused_without_a_real_increase_on_the_boot_processor` (m6, m7); boots 1, 4, 6–9 print the levels | The real levels: `0x0a201205` expected on all three |
+| P2: a failed handover did not stop the load | No load after an incomplete phase 1; no second processor written after a failed handover at the load | Planted B1 (boot 7): "no load: phase 1 did not complete", exit 35. Planted B2 (boot 8): "handover after the boot processor's load failed … no second processor written", exit 35 | — |
+| P2: a failed dispatch counted as a refusal | `Decision::Failed`, a run marked incomplete | Test `an_execution_error_makes_the_run_incomplete` (m4); planted C (boot 9): "StartupThisAP for the microcode load failed", `FAILED`, exit 35 | — |
+| P3: a file of exactly 512 KiB was refused | `read_all` asks for one more byte in a separate buffer | Tests `read_all_takes_a_file_exactly_as_long_as_the_buffer` (m2), `read_all_refuses_failed_and_overlong_reads`; boots 4 and 5 | — |
+
+All eighteen tests pass. The rebuilt `ucode_tool check` selects the
+patch of the table above from both padded files.
+
+**Guest boots after the review** (2026-12-07, 18:13–18:18, build
+`c262e752…` unless noted, the usual VM, 9.63–9.84 GB free, no compiler
+running; boot 10 was added at the orchestration session's request to
+close the one finding that had no test or plant; [log](results/2026-12-07-ucode2-vm-log.txt)). Each planted
+build was marked in the tree, went only to the VM's drive, was booted
+once and reverted; every source file then compared byte-equal with the
+copy taken before the first plant, and the final rebuild's `.text` hash
+was `c262e752…` again.
+
+| Boot | File or build | What the loader printed | Exit |
+| --- | --- | --- | --- |
+| [1](results/2026-12-07-ucode2-vm-1-real.txt) | The real file | levels before phase 1 `0xffffffff` on both processors; boot processor "not written (level too high)"; the other processor not dispatched; `REFUSED` | 33 |
+| [2](results/2026-12-07-ucode2-vm-2-corrupt.txt) | One bit of the patch flipped | "does not match its known SHA-256 digest; no load, phase 1 only" | 33 |
+| [3](results/2026-12-07-ucode2-vm-3-none.txt) | None | "no microcode file on the boot volume; no load, phase 1 only" | 33 |
+| [4](results/2026-12-07-ucode2-vm-4-exact-524288.txt) | The real file padded with zeros to 524,288 bytes | read whole, digest matches, then as boot 1 | 33 |
+| [5](results/2026-12-07-ucode2-vm-5-over-524289.txt) | 524,289 bytes | "microcode file larger than the probe's 512 KiB buffer; no load, phase 1 only" | 33 |
+| [6](results/2026-12-07-ucode2-vm-6-planted-A.txt) | Planted A, `b1b91010…`: second processors dispatched despite the refusal, writing SBPB | "cpu 1 (other core) before phase 1 0xffffffff, before write 0xffffffff, write refused (#GP), after 0xffffffff"; `REFUSED` | 33 |
+| [7](results/2026-12-07-ucode2-vm-7-planted-B1.txt) | Planted B1, `cfc3fd5f…`: phase 1's handover reported failed | "no load: phase 1 did not complete"; no load section | 35 |
+| [8](results/2026-12-07-ucode2-vm-8-planted-B2.txt) | Planted B2, `e6a87e6c…`: the handover after the load reported failed | "… no second processor written"; `FAILED` | 35 |
+| [9](results/2026-12-07-ucode2-vm-9-planted-C.txt) | Planted C, `73d326ac…`: second processors dispatched to processor 999 | "StartupThisAP for the microcode load failed (EFI status 0x800000000000000e)"; `FAILED` | 35 |
+| [10](results/2026-12-07-ucode2-vm-10-planted-D.txt) | Planted D, `c76b4c7b…`: the processor listing fails at `WhoAmI` | "second processors could not be listed: WhoAmI failed"; "no load: the second processors could not be listed"; no cross-core rows ("no second processor available") | 35 |
+
+**What the guest showed** (*observed*, build `c262e752…`): the file is
+read from the boot volume, whole up to exactly 512 KiB, and parsed in the
+firmware's environment; a mismatching digest, a missing file and an
+oversized file each refuse at their own check; every measured processor's
+level is read before phase 1, on the firmware-owned boot processor and
+through the MP services on the other; a level that is not lower prevents
+the boot processor's write, and then no second processor is written; a
+#GP on a second processor is recovered and reported; a failed handover
+after phase 1 or after the load, and a failed dispatch, each end the run
+as incomplete, as does a processor listing that fails; and two takes and releases in one boot hand the CPU back
+complete with a firmware that has no task register, as the ASUS firmware
+has none.
+
+**What only bare metal can show:** a load that takes, the read-back after
+it, the write of `PATCH_LOADER` on the second processors (in the guest
+only the planted SBPB write ran there), the SMT sibling's level before
+and after its own write, phase 2 and the third take it needs, and the
+recovery under the ASUS firmware's interrupt table. The #GP branch of the boot processor's
+`PATCH_LOADER` write did not run either, because Hyper-V did not fault;
+the same recovery code runs in every boot for the refused SBPB write.
+The bare-metal boot of the same evening showed the load taking on all
+three processors, the sibling and phase 2
+([results](#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25)).
+
+**Limits.**
+
+- Only the processors the probe measures are read and loaded. The
+  other thirteen logical processors stay in the firmware, and their
+  levels during the run are unknown to the probe. Linux, booted from the
+  stick, reported `0x0a201205` before its early load
+  ([Linux check](results/2026-12-07-linux-check/dmesg-selected.txt)).
+- Phase 2 runs after phase 1 in the same boot, so a difference between the
+  phases mixes the microcode with the order of the runs and the
+  boot-to-boot variation seen above.
+- The digest table holds one patch. Another CPU, or a newer patch in a
+  later image, is refused until its digest is added from Linux.
 
 ## Bare-metal run on 2026-12-07
 
@@ -654,8 +930,9 @@ One boot of one build, and other lanes' work was stopped by the reboot.
 **Conditions.** Secure Boot off (`mokutil`), SMT on, no hypervisor
 (the CPUID hypervisor bit is clear). The firmware loaded microcode
 `0x0a201205`, which the probe ran on: Linux reports "Updated early from:
-0x0a201205" to `0x0a201211`, the TSA revision. The probe loads none,
-so its run had the older revision. The TSC runs at 3.394 GHz, as in the
+0x0a201205" to `0x0a201211`, the TSA revision. That build of the probe
+loaded none, so its run had the older revision (the loader came that
+evening). The TSC runs at 3.394 GHz, as in the
 guest.
 
 **The CPU reports no PCID.** CPUID leaf 1 ECX bit 17 is clear on bare
@@ -751,7 +1028,243 @@ then took for a fourth.
 
 | # | Label | Size | Format | Holds |
 | --- | --- | --- | --- | --- |
-| 1 | `PROBE` | 1 GB | FAT32 | `EFI\BOOT\BOOTX64.EFI`, `.text` SHA-256 `c721282b…` (the review-fix build above); the report lands here |
+| 1 | `PROBE` | 1 GB | FAT32 | `EFI\BOOT\BOOTX64.EFI`, `.text` SHA-256 `c721282b…` (the review-fix build above) for the morning's boot, `c262e752…` and `\AuthenticAMD.bin` for the evening's (below); the report lands here |
 | 2 | `LINUXLIVE` | 8 GB | FAT32 | The files of `ubuntu-26.04.1-desktop-amd64.iso` (Linux 7.0), checked against the ISO's `md5sum.txt` |
 | 3 | `BACKUP` | 32 GB | NTFS | `linux-check\collect.sh` and its output folders; the owner's backups |
 | 4 | — | 18 GB | ext4 | Created by the Ubuntu live system during its first boot on 2026-12-07 in the free space (the partition table showed `sda4` at 6.7 s, mounted read-write at 11.5 s); *inference:* Ubuntu's persistence partition |
+
+For the second bare-metal boot, with the orchestration session's go and
+after checking in the same command that `D:` carried the label `PROBE`
+on the Verbatim disk, `PROBE` was changed in three ways: the morning's
+report was renamed `boundary-probe-2026-12-07-run1.txt` (same SHA-256 as
+[`baremetal-1`](results/2026-12-07-baremetal-1.txt)), `BOOTX64.EFI` was
+replaced by the build `c262e752…`, and `\AuthenticAMD.bin`
+(`c18249c6…`) was added. Nothing was deleted and no other partition was
+written.
+
+## Mitigation rows on bare metal, with the TSA microcode, 2026-12-07 (R25)
+
+The owner booted the stick a second time on the evening of 2026-12-07,
+with the build `c262e752…` and `\AuthenticAMD.bin` on `PROBE`, and the
+probe ran to `== done ==`. Its report was written at 20:28:40 and is
+[`results/2026-12-07-baremetal-2.txt`](results/2026-12-07-baremetal-2.txt),
+copied unchanged (SHA-256 `b65816d9…`). One boot of one build. No
+hypervisor (the CPUID hypervisor bit is clear), 16 logical processors,
+the TSC at 3.394 GHz; Secure Boot was off (*inference:* the unsigned probe
+ran). The boot followed steps 1–3 of the
+[checklist](#the-boot-checklist-as-it-ran).
+
+**The load took.** Phase 1 ran on the firmware's microcode; the probe then
+loaded the patch and ran phase 2:
+
+| Processor | Before phase 1 | Before its write | Write | After |
+| --- | --- | --- | --- | --- |
+| Boot processor | `0x0a201205` | `0x0a201205` | written | `0x0a201211` |
+| cpu 1, the boot processor's SMT sibling | `0x0a201205` | `0x0a201211` | written | `0x0a201211` |
+| cpu 2, another core | `0x0a201205` | `0x0a201205` | written | `0x0a201211` |
+
+*Observed:* the SMT sibling already read the new level before its own
+write, so the boot processor's load changed it too; the sibling's write
+at the equal level, which Linux also makes, was accepted without a fault.
+Phase 2's mitigation state reads `0x0a201211`. The level reads and loads
+on the second processors ran under the #GP recovery on the ASUS firmware
+and none faulted, so that recovery's fault branch is still exercised only
+in the guest. The firmware again had no task register, and the CPU was
+handed back after each phase. The other thirteen logical processors
+received no load from the probe, which did not read them; their levels
+during this run are unknown. The morning's Linux check, a separate boot,
+read `0x0a201205` before Linux's own load, and this run shows that a
+processor can read a new level before its own write (the SMT sibling
+above), so that check does not settle them (review of 2026-12-08,
+finding 9).
+
+**What the microcode changed** (ring 0 parts, blocks of 16, the same boot;
+median; mean):
+
+| Part | `0x0a201205` (phase 1) | `0x0a201211` (phase 2) |
+| --- | --- | --- |
+| Bare call and `ret` | 1.87 ns; 1.87 | 1.87 ns; 1.87 |
+| Body returning through the safe-RET thunk | 6.26 ns; 6.74 | 6.26 ns; 6.20 |
+| SRSO untraining sequence (alias) | 18.15 ns; 18.41 | 18.15 ns; 18.41 |
+| Return fill, 32 calls | 27.54 ns; 27.80 | 27.54 ns; 27.80 |
+| **VERW** | **2.50 ns; 2.72** | **144.62 ns; 146.00** |
+| IBPB | 172.79 ns; 173.64 | 181.56 ns; 183.02 |
+| IBPB and the fill (`write_ibpb`) | 192.20 ns; 193.41 | 215.99 ns; 217.23 |
+| **SBPB** | **refused (#GP)** | **174.05 ns; 174.57** |
+| `SPEC_CTRL` write, STIBP and SSBD (no call) | 34.43 ns; 34.54 | 34.43 ns; 35.19 |
+| CPUID leaf 0 | 30.67 ns; 31.51 | 30.67 ns; 30.98 |
+
+- **VERW rose by about 142 ns per instruction.** The two timed rows,
+  each including the bare call (1.87 ns), went from 2.50 to 144.62 ns
+  (median), a ratio of about 58 between the rows; less the bare call,
+  the instruction went from about 0.63 to about 142.75 ns. *Inference:* the TSA microcode makes VERW clear the
+  buffers the TSA mitigation relies on ([SB-7029](../../research/security/research.md#speculative-and-shared-core-leaks-on-zen-3-r25)),
+  and Linux 7.0 on this machine with the same revision reports
+  "tsa: Mitigation: Clear CPU buffers"
+  ([Linux check](results/2026-12-07-linux-check/vulnerabilities.txt)).
+  The run times the instruction, not its effect. R25 found no published
+  VERW cost on Zen 3.
+- **SBPB is accepted only with the new microcode.** By the test Linux
+  v7.3 applies on bare-metal family 19h (an SBPB write to `PRED_CMD`
+  that does not fault, `arch/x86/kernel/cpu/amd.c`), `0x0a201211` carries
+  the IBPB extension against Inception and `0x0a201205` does not. IBPB
+  alone rose by 8.8 ns at the median.
+- CPUID Fn8000_0021 EAX reads `0x0000004d` in both phases and Fn8000_0008
+  EBX `0x111ef657`: loading the patch changed neither.
+- Parts the microcode did not touch moved by 0.6 ns or less.
+
+**Guest against bare metal, same microcode.** In phase 1, on the
+host's revision `0x0a201205`, IBPB took 172.8 ns against 180.3–184.7 ns
+in the [guest](#mitigation-rows-in-the-guest-2026-12-07-r25), and a
+`SPEC_CTRL` write 34.4 ns against 50.7 ns; a CPUID took 30.7 ns against
+3,854–3,866 ns. The guest paid 8–12 ns more per IBPB and 16 ns more per
+`SPEC_CTRL` write; whether Hyper-V executes the writes or adds cost
+around them these rows cannot tell. The native IBPB lies within the
+published 738–808 cycles at this CPU's 4.5 GHz boost (164–180 ns); the
+core clock during the run was not recorded.
+
+Complete crossings, ring 3, blocks of 64, each variant alternating with
+the unmitigated path (call 4 or call 10) in the same run. "Control" is
+the mean of that adjacent unmitigated row; "added" is the paired
+difference at the median. The variant was slower in 99.8–100 % of pairs
+in every row of both phases.
+
+| Crossing | `0x0a201205`: control → after (mean); added | `0x0a201211`: control → after (mean); added |
+| --- | --- | --- |
+| System call + VERW on exit | 20.39 → 21.94 ns; +1.56 | 21.25 → 168.94 ns; +147.75 |
+| System call + safe RET (one kernel return) | 20.39 → 44.45 ns; +23.47 | 20.39 → 38.84 ns; +18.46 |
+| System call + IBPB and fill on entry | 20.39 → 213.74 ns; +192.05 | 20.85 → 263.04 ns; +240.57 |
+| **System call, policy A**: safe RET + VERW | 20.39 → 44.01 ns; +23.63 | **20.46 → 189.10 ns; +168.25** |
+| **System call, policy B**: IBPB on entry + VERW | 20.39 → 213.94 ns; +192.20 | **21.14 → 408.01 ns; +381.75** |
+| Round trip + IBPB and fill at each switch only | 158.89 → 542.90 ns; +381.75 | 160.32 → 627.63 ns; +466.11 |
+| **Round trip, policy A** + IBPB at each switch | 158.90 → 586.51 ns; +424.95 | **160.47 → 984.50 ns; +820.63** |
+| **Round trip, policy B as planned** | 159.56 → 928.52 ns; +766.32 | **162.07 → 1,348.52 ns; +1,183.13** |
+| Round trip, policy B reusing the entry IBPB (candidate) | 158.22 → 546.90 ns; +384.72 | 160.45 → 921.78 ns; +758.49 |
+
+The unmitigated controls moved by at most 1.9 ns (mean) between the
+phases. The old rows stay close to the morning's run: the other-space
+switch block took 156.6–157.6 ns (morning 160.35), and the cross-core
+round trips moved by about 4 ns (other core 84.7–85.6 ns block mean
+against 80.35; SMT sibling 39.6–39.7 against 43.54). The system-call
+block took 19.26 ns against 20.39 ns in the morning's build;
+*inference:* code placement, as in the guest.
+
+Derived from the tables:
+
+- **With the TSA microcode, VERW dominates policy A's system call.**
+  Policy A rose from 44 to 189 ns, about nine times the unmitigated call;
+  VERW on exit accounts for about 148 ns of it (call 5). Policy B rose to
+  408 ns. Policy A stays the cheaper policy, at less than half of B.
+- **A policy-A round trip into another address space now costs about
+  one microsecond** (984.5 ns, 6.1 times the unmitigated 160 ns); policy
+  B as planned 1,349 ns, and the reuse candidate 922 ns. *Inference:* of
+  the 398 ns that policy A's round trip rose between the phases, two
+  VERW exits (about 2 × 148 ns) and the dearer IBPB at the two switches
+  (+84 ns in the IBPB-only row) account for about 380 ns.
+- **The extended IBPB costs more inside a path than alone.** Alone it rose
+  by 8.8 ns and with its fill by 23.8 ns, but on a system-call entry the
+  IBPB with fill added 48.5 ns more than before, and at the switches
+  about 42 ns more per IBPB. *Inference:* branches predicted afresh after
+  the barrier; the rows do not isolate it.
+- **The safe-RET system call became 5 ns cheaper** (+23.47 → +18.46 ns)
+  while its parts did not change. The cause is unknown; one boot.
+- **On the old microcode the guest overstated the round trips.** Policy
+  A's system call took 44.0 ns here against 42.4–59.1 ns in the guest;
+  policy A's round trip 586.5 ns against 666–709 ns. *Inference:* the
+  difference is the guest's nested paging, as above, and its dearer MSR
+  writes.
+
+**Against the yardstick** (1 % of a 1 µs request, the
+[threshold above](#the-verdicts-threshold-and-workload)), from this boot's
+means, before against the adjacent unmitigated control. The smallest
+batch is the number of requests over which one crossing must be spread
+to stay at 10 ns per request.
+
+| Crossing (bare metal) | `0x0a201205` after (mean); batch | `0x0a201211` before → after (mean) | Share of 1 µs | Break-even rate per core | Smallest batch at 10⁶/s, before → after |
+| --- | --- | --- | --- | --- | --- |
+| System call, policy A | 44.0 ns; 5 | 20.5 → 189.1 ns | 18.9 % | 52,900/s | 3 → 19 |
+| System call, policy B | 213.9 ns; 22 | 21.1 → 408.0 ns | 40.8 % | 24,500/s | 3 → 41 |
+| Round trip, policy A | 586.5 ns; 59 | 160.5 → 984.5 ns | 98.5 % | 10,200/s | 17 → 99 |
+| Round trip, policy B as planned | 928.5 ns; 93 | 162.1 → 1,348.5 ns | 135 % | 7,400/s | 17 → 135 |
+| Round trip, policy B reusing the entry IBPB (candidate) | 546.9 ns; 55 | 160.5 → 921.8 ns | 92.2 % | 10,800/s | 17 → 93 |
+
+With the microcode a kernel between hostile applications needs on this
+CPU, no mitigated crossing fits on every request at a million requests
+per second. A policy-A system call needs a batch of about twenty
+requests, and a policy-A round trip to a service in another address
+space about a hundred: one such round trip costs about as much as a
+whole 1 µs request. The batch column compares two things that must not
+be mixed up: "before" is the unmitigated control on the new revision
+(three and seventeen), and "after" the mitigated crossing on it. Against
+the same crossing on the old microcode, the policy-A batches went from
+five to nineteen and from fifty-nine to ninety-nine; that microcode
+leaves TSA open.
+
+**Limits of this run.**
+
+- One boot of one build. The guest showed address-space rows varying up
+  to 1.4 times between boots; this run cannot show that spread.
+- Phase 2 follows phase 1 in the same boot, so the difference between
+  the phases mixes the microcode with the order of the runs. The
+  unmitigated controls moved by at most 1.9 ns, which suggests the order
+  matters little on those paths (*inference*).
+- Only the three measured processors were loaded; a kernel would load
+  all sixteen. The core clock and boost state were not recorded.
+- The probe's paths are minimal, as in the guest: one kernel function
+  return per system call, no indirect branches, so no retpolines.
+- The run times VERW and IBPB; that they clear or flush anything is
+  AMD's statement and Linux's reliance, not something the probe tests.
+- The rows assume hostile domains may follow each other on a core without
+  a cache flush, as the R25 verdict does until the owner answers the
+  [threat-model question](../../research/security/application.md#threat-model-question-for-the-synthesis).
+
+## Review of 2026-12-08
+
+The owner's second review of the staged loader, by a model that had not
+written the code, raised twelve findings. All twelve held when checked
+against the code, Linux v7.3 and the reports. The fixes are in this
+revision (`.text a062c0fb…`), which has run only in the guest. The
+bare-metal figures above come from the earlier build (`.text
+c262e752…`, file `440387e7…`, kept outside the repository), and stay
+tied to it: on 2026-12-08 the owner answered "A", no re-run now
+([answer](../../research/security/application.md#open-owner-questions)).
+*Inference from the evening's report, not a re-measurement:* none of
+the six code faults below occurred in that run. Every load took, the
+processor count and the file read succeeded, `SPEC_CTRL` was restored
+and read back in both phases, and the firmware had no task register.
+
+| Finding | Fix | Evidence |
+| --- | --- | --- |
+| 1. A load that changed some processors and then failed on another ended as a clean refusal, exit 0 | `ucode::change` and a new `Decision::Partial`: a processor whose level changed, or whose accepted write could not be read back, makes the run incomplete with its own final line naming those processors; a refusal that changed nothing stays `REFUSED` | Native tests failed first on a stub (six of them); guest boot 3 (P1) |
+| 2. A failed `GetNumberOfProcessors` left the count at 1, so no second processor was measured or loaded and the run could complete | `ap_targets` asks for a checked count and fails on an error; the header prints the count as unknown | Guest boot 4 (P2) |
+| 3. A failed `SPEC_CTRL` restore after the first write only skipped the timing row; the handover still reported success | The original value is kept for restoring from the first accepted write until a restore is read back; `release` retries, and a failed restore fails the handover. The skipped row now names its own cause | Guest boots 5 and 9 (P3) |
+| 4. Every failure to open the file read as "no microcode file", and a read error ended as a complete run | `ucode::FileError`: only `EFI_NOT_FOUND` counts as absent; every other firmware failure keeps its status and makes the run incomplete | A native test failed first on a stub; guest boot 6 (P4) |
+| 5. A later `take` always reused the first take's task register, even if the firmware had loaded another since | `handover::task_register`: only the selector the probe left behind means "none"; a new selector is the firmware's; the probe's selector over a busy TSS in the firmware's GDT declines the take | `handover_test.rs`, five tests: three failed first on a stub, and a copy with the old rule fails two. Not booted: the guest firmware has no task register, so a boot shows only the case every boot already runs |
+| 6. Firmware descriptor tables were read as aligned `u64`s | Unaligned reads and writes (`read_desc`, `write_desc`) in all three places: the IDT copy for #GP recovery, the IST scan, the TSS busy bit | Fixed by construction, not exercised: no firmware here places its tables unaligned |
+| 7. `ucode_tool check` accepted files larger than the probe's buffer | `ucode::fits` and `FILE_MAX` shared by both; the tool refuses before parsing and uses `boot_writes` | A native test failed first on a stub; the old tool said "would be written" for a 524,289-byte file, the new one refuses it (exit 1) and still accepts 524,288 bytes |
+| 8. The README's comparison with Linux omitted its signing-cutoff filter | Described under [Microcode loader](#microcode-loader-2026-12-07-r25) | `get_cutoff_revision` and `verify_patch` in v7.3 `amd.c` |
+| 9. The other thirteen processors were said to stay at `0x0a201205` | Their levels during the run are stated as unknown | The probe read only three |
+| 10. The security note still said the probe loads no microcode, VERW with the fix was unmeasured, the bare-metal run was pending and the LFENCE bit was never read | Those statements are dated as guest-only or pre-loader and point to the bare-metal verdict | The evening report |
+| 11. "58 times" and the batch sizes did not name their baselines | The ratio is labelled as one of the timed rows, with the 142 ns increase over the bare call; both batch comparisons are named | The table above |
+| 12. The `.text` hash does not cover the approved digest or the report strings | File hashes are recorded for boot media; see build identifiers | The measured file's hash, `440387e7…` |
+
+**Guest boots** (2026-12-08, 07:41–07:45, 11.5–11.9 GB free, no
+compiler running; expected lines written before each build,
+[log](results/2026-12-08-ucode3-vm-log.txt)):
+
+| Boot | Build | Outcome |
+| --- | --- | --- |
+| 1, 2 | Clean `f0d27271…`, real file, no file | `REFUSED` and `== done: phase 1 only …`, exit 33; `== done ==`, exit 33. Superseded by 7 and 8 |
+| 3 | P1: the not-newer check bypassed and the boot processor's read-back reported as the patch | `PARTIAL`, the boot processor alone listed as changed, `== incomplete: partial microcode update …`, exit 35 |
+| 4 | P2: the processor count fails | `second processors could not be listed: GetNumberOfProcessors failed`, no load, no second processor, exit 35 |
+| 5 | P3: both `SPEC_CTRL` restore checks reported as failed | Handover failed with `SPEC_CTRL NOT restored`, no load, exit 35. The timing row read "skipped: the MSR write was refused", which was wrong (the write was accepted), so the reason was fixed and P3 booted again |
+| 6 | P4: opening the file reported as `EFI_DEVICE_ERROR` | `opening the file failed (EFI status 0x8000000000000007) …; the run is incomplete`, phase 1 complete, exit 35 |
+| 7, 8 | Clean `a062c0fb…`, real file, no file | As boots 1 and 2, with the `SPEC_CTRL` row timed |
+| 9 | P3 on `a062c0fb…` | The row reads "skipped: the write was accepted, but the original value was not restored and read back"; otherwise as boot 5 |
+
+After each plant the probe's sources compared byte-equal to the clean
+copy, and the final rebuild is back at `.text a062c0fb…`.
+
+**What still needs bare metal:** that the fixed build loads and measures
+as the earlier one did. A second bare-metal boot with it is a suggestion
+of the orchestration session only; it needs the owner's word.

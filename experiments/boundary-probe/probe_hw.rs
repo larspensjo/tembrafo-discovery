@@ -1,9 +1,9 @@
 //! Hardware half of the boundary probe: everything that needs `unsafe`:
 //! firmware calls, descriptor tables, page tables, model-specific
-//! registers, the system-call entry, user mode and the second core.
-//! `probe.rs` includes `probe_hw.rs` and its five `probe_hw_*.rs` children
-//! as `mod hw`; module `hw` (all six files) is the one module of the
-//! probe allowed to use `unsafe`.
+//! registers, the system-call entry, user mode, the second core and the
+//! microcode load. `probe.rs` includes `probe_hw.rs` and its six
+//! `probe_hw_*.rs` children as `mod hw`; module `hw` (all seven files) is
+//! the one module of the probe allowed to use `unsafe`.
 
 use super::common::{self, Slot, SLOTS};
 use core::arch::asm;
@@ -21,7 +21,10 @@ mod second_core;
 mod takeover;
 #[path = "probe_hw_mitigations.rs"]
 mod mitigations;
+#[path = "probe_hw_microcode.rs"]
+mod microcode;
 use self::traps::halt;
+pub use self::microcode::{CoreLoad, Cores, LoadReport, FILE_NAME as MICROCODE_FILE};
 pub use self::mitigations::{MitEnv, Part};
 
 // ----------------------------------------------------------------------
@@ -141,7 +144,7 @@ struct File {
     open: extern "efiapi" fn(*mut File, *mut *mut File, *const u16, u64, u64) -> Efi,
     close: extern "efiapi" fn(*mut File) -> Efi,
     delete: extern "efiapi" fn(*mut File) -> Efi,
-    _read: usize,
+    read: extern "efiapi" fn(*mut File, *mut usize, *mut u8) -> Efi,
     write: extern "efiapi" fn(*mut File, *mut usize, *const u8) -> Efi,
 }
 
@@ -393,6 +396,8 @@ pub fn as_str(b: &[u8]) -> &str {
 #[derive(Clone, Copy)]
 pub struct Info {
     pub brand: [u8; 48],
+    /// CPUID Fn0000_0001 EAX: family, model and stepping as one value.
+    pub cpuid1_eax: u32,
     pub hv_vendor: [u8; 12],
     pub family: u32,
     pub model: u32,
@@ -407,7 +412,9 @@ pub struct Info {
     pub lfence_serializing: Option<bool>,
     pub tsc_hz: u64,
     pub tsc_spread: u64,
-    pub cpus: usize,
+    /// Logical processors, as GetNumberOfProcessors reports them; `None`
+    /// if the firmware could not be asked.
+    pub cpus: Option<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -479,6 +486,9 @@ struct Saved {
     rflags: u64,
     /// `DE_CFG` before the probe set its LFENCE bit; `None` if unchanged.
     de_cfg: Option<u64>,
+    /// `SPEC_CTRL` as found, from the probe's first accepted write until a
+    /// restore is read back; `None` while the firmware's value is in place.
+    spec_ctrl: Option<u64>,
 }
 
 pub struct Probe {
@@ -489,6 +499,10 @@ pub struct Probe {
     saved: Saved,
     pcid: Pcid,
     owned: bool,
+    /// The selector the last `release` left in TR when it could not put
+    /// the firmware's own back (because the firmware had none); `None`
+    /// before the first take and after a restore. See `handover.rs`.
+    left_tr: Option<u16>,
 }
 
 impl Write for Probe {
@@ -509,12 +523,24 @@ impl Write for Probe {
     }
 }
 
+/// Eight bytes of a firmware descriptor table, whose base the firmware
+/// chose and need not be eight-byte aligned (AMD64 APM vol. 2, §4.6.5,
+/// recommends alignment but does not require it).
+unsafe fn read_desc(addr: u64) -> u64 {
+    unsafe { core::ptr::read_unaligned(addr as *const u64) }
+}
+
+unsafe fn write_desc(addr: u64, v: u64) {
+    unsafe { core::ptr::write_unaligned(addr as *mut u64, v) }
+}
+
 fn bs(st: *mut SystemTable) -> &'static BootServices {
     unsafe { &*(*st).boot }
 }
 
 /// A firmware call that failed, with the status it returned (0 if the
 /// failure was not a firmware status, such as a timeout).
+#[derive(Clone, Copy)]
 pub struct FwError {
     pub what: &'static str,
     pub status: usize,
@@ -556,32 +582,92 @@ fn take_bufs() -> Bufs {
 
 #[unsafe(export_name = "efi_main")]
 pub extern "efiapi" fn efi_main(image: *mut c_void, st: *mut SystemTable) -> usize {
+    use super::ucode::Decision;
     let mut p = Probe::new(image, st);
     let mut b = take_bufs();
     super::report_header(&mut p);
-    // A run is complete only if every series ran and the firmware got the
-    // CPU back as it was.
-    let mut complete = super::cross_core(&mut p, &mut b);
-    match p.take() {
-        Ok(()) => {
-            super::measure(&mut p, &mut b);
-            let h = p.release();
-            if h.ok() {
-                let _ = writeln!(p, "\nhandover: {}", h);
-            } else {
-                complete = false;
-                let _ = writeln!(p, "\nhandover failed: {}", h);
-            }
-        }
+    // A run is complete only if every series ran, every firmware call it
+    // depends on succeeded, and the firmware got the CPU back as it was
+    // after each phase. A load that the CPU or the policy declines leaves
+    // it complete, with phase 1 only.
+    let mut complete = true;
+    let mut refused = false;
+    // A load that changed some processors' level but not all: incomplete,
+    // with its own final line.
+    let mut partial = false;
+    // The second processors are found once, for both phases and the load.
+    let targets = match p.ap_targets() {
+        Ok(t) => t,
         Err(e) => {
             complete = false;
-            let _ = writeln!(p, "probe did not take the CPU: {}", e);
+            let _ = writeln!(p, "second processors could not be listed: {}", e);
+            [None, None]
+        }
+    };
+    let mut patch = match super::microcode_plan(&mut p) {
+        Ok(m) => m,
+        Err(()) => {
+            complete = false;
+            None
+        }
+    };
+    let mut cores = None;
+    if patch.is_some() && !complete {
+        let _ = writeln!(p, "no load: the second processors could not be listed");
+        patch = None;
+    }
+    if patch.is_some() {
+        let c = p.read_levels(&targets);
+        match super::report_levels(&mut p, &c) {
+            Decision::Phase2 => cores = Some(c),
+            Decision::Refused => {
+                refused = true;
+                patch = None;
+            }
+            Decision::Partial | Decision::Failed => {
+                complete = false;
+                patch = None;
+            }
         }
     }
-    if complete {
-        let _ = writeln!(p, "\n== done ==");
+    if patch.is_some() {
+        let _ = writeln!(p, "
+=== phase 1 of 2: the microcode the firmware loaded ===");
+    }
+    complete &= phase(&mut p, &mut b, &targets);
+    if let (Some(m), Some(mut c)) = (patch, cores) {
+        if !complete {
+            let _ = writeln!(p, "
+no load: phase 1 did not complete; see the first error above");
+        } else {
+            let r = p.load_microcode(m.bytes, m.id, &mut c);
+            match super::report_load(&mut p, &c, &r, m.id) {
+                Decision::Phase2 => {
+                    let _ = writeln!(p, "
+=== phase 2 of 2: after loading patch {:#010x} ===", m.id);
+                    complete &= phase(&mut p, &mut b, &targets);
+                }
+                Decision::Refused => refused = true,
+                Decision::Partial => {
+                    complete = false;
+                    partial = true;
+                }
+                Decision::Failed => complete = false,
+            }
+        }
+    }
+    if partial {
+        let _ = writeln!(p, "
+== incomplete: partial microcode update, phase 2 not run; the processors listed under PARTIAL changed level or may have ==");
+    } else if !complete {
+        let _ = writeln!(p, "
+== incomplete: see the errors above ==");
+    } else if refused {
+        let _ = writeln!(p, "
+== done: phase 1 only; phase 2 refused, see the microcode load above ==");
     } else {
-        let _ = writeln!(p, "\n== incomplete: see the errors above ==");
+        let _ = writeln!(p, "
+== done ==");
     }
     p.finish();
     if p.info.hypervisor {
@@ -589,4 +675,30 @@ pub extern "efiapi" fn efi_main(image: *mut c_void, st: *mut SystemTable) -> usi
         halt(if complete { 0x10 } else { 0x11 });
     }
     if complete { 0 } else { 0x8000_0000_0000_0015 } // EFI_ABORTED
+}
+
+/// Every row once: the cross-core rows while the firmware owns the
+/// machine, then the rest with the CPU taken. Returns whether every
+/// series ran and the handover succeeded.
+fn phase(p: &mut Probe, b: &mut Bufs, targets: &[Option<Target>; 2]) -> bool {
+    let mut complete = super::cross_core(p, b, targets);
+    match p.take() {
+        Ok(()) => {
+            super::measure(p, b);
+            let h = p.release();
+            if h.ok() {
+                let _ = writeln!(p, "
+handover: {}", h);
+            } else {
+                complete = false;
+                let _ = writeln!(p, "
+handover failed: {}", h);
+            }
+        }
+        Err(e) => {
+            complete = false;
+            let _ = writeln!(p, "probe did not take the CPU: {}", e);
+        }
+    }
+    complete
 }
