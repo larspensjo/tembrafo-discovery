@@ -327,9 +327,41 @@ Discord reader was open during both. The owner's review of the
 crossing-rate tools the same morning raised eight findings, among them
 faults in the trace script's cleanup and the sampler's start condition,
 and asked for the build figures to be relabelled as a model calculation
-rather than a bound. No further capture runs until the two script
-findings are fixed and tested; then Meridian, at a time the
-orchestration session gives.*
+rather than a bound. All eight held and are fixed in the working tree,
+each with a test that fails without its fix: the trace script stops each
+session on its own and keeps the part files when a stop is uncertain;
+the sampler waits for a ready file the trace script writes; the
+analysis selects the one process the sampler started, stops counting
+a process at its end, prices system calls, file requests and GPU events
+apart, and refuses a window whose workload failed. The build figures
+are now an illustration, their lost events unknown. Corrected after the
+owner's third review (2026-12-08): the 0.73–1.09 % of the build's CPU
+given before was what the mitigations cost, not what the wall-less path
+saves. Replacing each crossing by a same-space call of about 1 ns would
+save 0.43–0.71 % with the kernel still walled (file requests only).
+If system calls became calls too, 0.84–1.27 % with each file round trip
+added to the system calls, or 0.76–1.13 % with each replacing one (the
+owner's review of 2026-12-08), on either side of the 1 % yardstick under
+both rules, under unverified mappings. These are scenarios from two
+builds, not one measured range: file events and CPU time from B1 (whole
+build), system calls from the first 57.4 s of B2, the higher figure
+adding the machine's calls in B2's remaining 36 s, background included
+([priced rows](experiments/crossing-rates/README.md#traced-builds-2026-12-08)).
+The rewritten script's 30 s test trace ran at 13:41 the same day: start,
+ownership check (A8), stop and merge worked, 0 lost events
+([result](experiments/crossing-rates/README.md#test-trace-of-the-rewritten-script-2026-12-08)).
+The third review's sixteen findings all held and are fixed in the working
+tree, each with a test that fails without its fix: among them a run lock
+so that two invocations cannot stop each other's sessions, a cleanup
+command limited to one run's files, and a capture plan of one continuous
+trace per build, since overlapping windows are impossible. Next, each on
+the orchestration session's go: the build traces again, one continuous
+capture per build with both of the root's endpoints in the trace (the
+owner's call), with `-Syscalls` for the second build, both CPU
+denominators saved and losses recorded as numbers; an idle baseline on a
+quiet machine (the 2026-12-07 traces were desktop load and do not close
+the idle question); the file and GPU calibrations, then Meridian, still
+pending ([planned runs](experiments/crossing-rates/README.md#planned-runs-proposed)).*
 
 Question: how often do a game, a complete build and the idle machine
 cross into the kernel and into what would be another application or
@@ -346,8 +378,9 @@ priced the walls: on bare metal, with the microcode that closes TSA, a
 policy-A system call costs about 189 ns and a round trip into another
 address space about 985 ns. The wall-less path would replace these with
 calls of about 1 ns. Whether that saving matters depends only on how
-often the selected applications cross, which nobody has measured on this
-machine. The owner expects a game's many GPU calls to matter; whether a
+often the selected applications cross; the build and desktop figures of
+2026-12-07 and 2026-12-08 are a first, provisional answer for a build,
+and Meridian is not yet measured. The owner expects a game's many GPU calls to matter; whether a
 Vulkan frame crosses into the kernel for each call or only at submission
 and presentation is to be measured, not assumed.
 
@@ -420,7 +453,7 @@ memory, coordinated by the Project orchestration session.
 - **Builds.** Single-file `rustc` builds only, never cargo, one at a time.
   On 2026-12-06 the owner ruled that these builds may run at any time,
   even while another lane has a Codex round or a compile running. As
-  relayed by the orchestration session, his words were: "my-os-research
+  relayed by the orchestration session, the owner's words were: "my-os-research
   only builds small minor applications. These should be allowed any
   time." Cargo, a VM or a Codex round still need that session's go.
 - **Low memory.** Do not pause or refuse a build or an approved VM boot

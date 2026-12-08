@@ -1,0 +1,64 @@
+# Test trace test-1, 2026-12-07 21:43:37-21:44:08 (local), 30 s, no system calls; xperf 10.0.26100.9457, 0 lost events and buffers (xperf -a tracestats).
+# Run by the owner in an elevated shell; the machine as it was (other lanes' sessions, browser). Aggregates from crossings.exe etw; the .etl and its dump were deleted after this summary.
+# The trace time (32.44 s) includes the start and end rundowns.
+
+== whole machine
+trace: 32.44 s, 2022532 events, 80479 not decoded by xperf
+
+events                                       tree    tree /s  whole machine machine /s
+context switches in                             -          -         260672       8036
+  of them from another process                  -          -          76015       2343
+system calls                           not traced
+file operations                                 -          -          42968       1325
+  Create                                        -          -           9314        287
+  Cleanup                                       -          -           8299        256
+  Close                                         -          -           8245        254
+  QueryInfo                                     -          -           7825        241
+  Write                                         -          -           4074        126
+  FSCTL                                         -          -           1714         53
+  DirEnum                                       -          -           1448         45
+  Read                                          -          -            953         29
+disk I/O                                        -          -           1392         43
+virtual memory                                  -          -          34050       1050
+processes and threads started                   -          -            237          7
+GPU submissions                                 -          -          46764       1442
+GPU presents                                    -          -           1521         47
+GPU signals from the CPU                        -          -          28148        868
+DxgKrnl profiler entries (nested)               -          -         317587       9790
+
+would-be round trips (whole machine; assumption: each file operation, GPU submission, present and CPU signal becomes one): 119401 (3681/s)
+per present (1521 presents, 46.9/s): 78.5 would-be round trips, (not traced) system calls, 30.7 GPU submissions
+  policy A + TSA   system calls x  189.1 ns:   0.000 % of a core | round trips x  984.5 ns:   0.362 % of a core
+  old microcode    system calls x   44.0 ns:   0.000 % of a core | round trips x  586.5 ns:   0.216 % of a core
+  unprotected      system calls x   20.5 ns:   0.000 % of a core | round trips x  160.5 ns:   0.059 % of a core
+
+== desktop compositor (dwm.exe), as a test of attribution
+trace: 32.44 s, 2022532 events, 80479 not decoded by xperf
+measured tree: 1 processes (dwm.exe x1)
+
+events                                       tree    tree /s  whole machine machine /s
+context switches in                          5150        159         260672       8036
+  of them from another process                324         10          76015       2343
+system calls                           not traced
+file operations                                 0          0          42968       1325
+  Create                                        0          0           9314        287
+  Cleanup                                       0          0           8299        256
+  Close                                         0          0           8245        254
+  QueryInfo                                     0          0           7825        241
+  Write                                         0          0           4074        126
+  FSCTL                                         0          0           1714         53
+  DirEnum                                       0          0           1448         45
+  Read                                          0          0            953         29
+disk I/O                                        0          0           1392         43
+virtual memory                                569         18          34050       1050
+processes and threads started                   0          0            237          7
+GPU submissions                             17843        550          46764       1442
+GPU presents                                    0          0           1521         47
+GPU signals from the CPU                     3420        105          28148        868
+DxgKrnl profiler entries (nested)           54240       1672         317587       9790
+
+would-be round trips (tree; assumption: each file operation, GPU submission, present and CPU signal becomes one): 21263 (655/s)
+  policy A + TSA   system calls x  189.1 ns:   0.000 % of a core | round trips x  984.5 ns:   0.065 % of a core
+  old microcode    system calls x   44.0 ns:   0.000 % of a core | round trips x  586.5 ns:   0.038 % of a core
+  unprotected      system calls x   20.5 ns:   0.000 % of a core | round trips x  160.5 ns:   0.011 % of a core
+DxgKrnl profiler function ids in the tree (unnamed in the dump): 2191 x6978, 2160 x5090, 5136 x5090, 2016 x4862, 5022 x4862, 2028 x3946, 5112 x3420, 2162 x3032

@@ -664,11 +664,28 @@ pays about 189 ns per system call in a minimal kernel and about 985 ns
 per round trip to a service in another address space, on bare metal in
 one boot; without them it paid about 20 and 160 ns. The wall-less path
 would replace these with calls of about 1 ns. Whether that saving
-matters depends on how often the selected applications cross, which
-nobody has measured on this machine. The probe alone therefore neither
-argues for nor against building the wall-less path, but the mitigations
-make the saving per crossing about nine times larger for system calls
-and about six times larger for round trips.
+matters depends on how often the selected applications cross. The probe
+alone therefore neither argues for nor against building the wall-less
+path, but the mitigations make the saving per crossing about nine times
+larger for system calls and about six times larger for round trips.
+*Provisional, 2026-12-08:* the first
+[crossing-rate measurements](../../experiments/crossing-rates/README.md)
+counted two release builds of the same 152 packages and ordinary
+desktop load. File events and CPU time (594 s) come from one build
+(B1, 98 s, traced whole); system calls from the first 57.4 s of a second
+build (B2, 94 s), the higher figure adding the machine's calls in B2's
+remaining 36 s, background included. Priced at these costs, under
+mappings of Windows file events to service round trips that are not yet
+verified, these scenarios give the wall-less path a saving of
+0.43–0.71 % of the build's CPU if only service requests became calls.
+If system calls became calls too, 0.84–1.27 % with each file round trip
+counted in addition to the system calls, or 0.76–1.13 % with each
+replacing one; both ranges straddle the 1 % yardstick. The mitigations
+alone cost 0.73–1.09 % or 0.65–0.97 % under the same two rules
+([priced rows](../../experiments/crossing-rates/README.md#traced-builds-2026-12-08)).
+Scenarios from two builds, not a measured range of one; lost events
+unknown, CPU time not validated. The game
+(Meridian) is not yet measured.
 
 ## Open questions for the next steps
 

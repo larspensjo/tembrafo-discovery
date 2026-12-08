@@ -1,0 +1,98 @@
+# Untraced release builds of discord-wrapper at 73554a4 (root crate, 152 packages), 2026-12-07, counter sampler only, run by this session (non-admin).
+# cargo build --release --offline, default parallelism (16 logical CPUs), each from an empty CARGO_TARGET_DIR deleted afterwards; RUSTC_WRAPPER and CARGO_BUILD_JOBS unset.
+# The owner was away and his Discord reader closed; running alongside: 12 claude, 4 codex, about 395-398 processes, no other cargo or rustc; free memory before each build 14.2-14.3 GB.
+# Analysed with crossings.rs after the pid-reuse fix of 22:5x (process instances; a child joins only if its creator was a tree instance alive when it appeared).
+# The first analysis, before that fix, put codex, node, cmd, bash and pwsh processes into the build tree and merged build processes that reused a pid; it is superseded.
+# Processes that start and end between two samples are not seen (e.g. rustc seen 101-113 times for 152 packages), so tree totals are lower bounds.
+# ANNOTATED 2026-12-08 (second review of 2026-12-08): the line above is wrong as stated. These runs predate creation-time identities; the tree rule of the time could also merge a replacement process or adopt an unrelated child, which biases totals up, while missed short processes bias them down. The totals below are kept as recorded and bound nothing strictly; the raw data is deleted, so they cannot be re-analysed.
+# Raw CSVs and cargo output files were deleted after this summary; only counts are kept from cargo output.
+
+== B0: cargo: 'Finished `release` profile [optimized] target(s) in 1m 34s'; 152 Compiling lines; exit code 0
+window: 96.19 s
+measured tree: 333 processes (build-script-build x3, build-script-main x1, cargo x1, cl x203, git x1, lib x1, link x9, rustc x113, rustup x1)
+tree CPU time: 585.31 s (6.09 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                        1392241        14474
+I/O read operations                       46157          480
+I/O write operations                      81854          851
+I/O other operations                    1900998        19763
+page faults                             6752350        70199
+system calls (whole machine)           23039878       239527
+context switches (whole machine)        4970031        51669
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+lowest available memory in the window: 12016 MB (whole machine)
+sampler: 19.45 s CPU (20.2 % of one core), 10621 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   4.53 % of a core | tree I/O ops as round trips x  984.5 ns:  2.077 % of a core,  0.341 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   1.05 % of a core | tree I/O ops as round trips x  586.5 ns:  1.237 % of a core,  0.203 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.49 % of a core | tree I/O ops as round trips x  160.5 ns:  0.338 % of a core,  0.056 % of tree CPU
+
+== B3: cargo: 'Finished `release` profile [optimized] target(s) in 1m 29s'; 152 Compiling lines; exit code 0
+window: 91.00 s
+measured tree: 321 processes (build-script-build x4, build-script-main x1, cargo x1, cl x202, git x2, lib x1, link x8, rustc x101, rustup x1)
+tree CPU time: 583.55 s (6.41 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                        1318542        14490
+I/O read operations                       47100          518
+I/O write operations                      80372          883
+I/O other operations                    1874288        20597
+page faults                             6548358        71963
+system calls (whole machine)           20816488       228763
+context switches (whole machine)        4658350        51193
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+lowest available memory in the window: 12304 MB (whole machine)
+sampler: 18.30 s CPU (20.1 % of one core), 9026 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   4.33 % of a core | tree I/O ops as round trips x  984.5 ns:  2.166 % of a core,  0.338 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   1.01 % of a core | tree I/O ops as round trips x  586.5 ns:  1.290 % of a core,  0.201 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.47 % of a core | tree I/O ops as round trips x  160.5 ns:  0.353 % of a core,  0.055 % of tree CPU
+
+== B4: cargo: 'Finished `release` profile [optimized] target(s) in 1m 30s'; 152 Compiling lines; exit code 0
+window: 92.02 s
+measured tree: 322 processes (build-script-build x3, build-script-main x1, cargo x1, cl x201, git x2, link x5, rustc x108, rustup x1)
+tree CPU time: 583.31 s (6.34 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                        1489509        16186
+I/O read operations                       46406          504
+I/O write operations                      79910          868
+I/O other operations                    1943071        21115
+page faults                             6644569        72206
+system calls (whole machine)           21837631       237309
+context switches (whole machine)        5012739        54473
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+lowest available memory in the window: 12222 MB (whole machine)
+sampler: 18.70 s CPU (20.3 % of one core), 10758 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   4.49 % of a core | tree I/O ops as round trips x  984.5 ns:  2.214 % of a core,  0.349 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   1.04 % of a core | tree I/O ops as round trips x  586.5 ns:  1.319 % of a core,  0.208 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.49 % of a core | tree I/O ops as round trips x  160.5 ns:  0.361 % of a core,  0.057 % of tree CPU

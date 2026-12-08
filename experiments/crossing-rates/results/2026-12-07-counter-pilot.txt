@@ -1,0 +1,155 @@
+# Counter pilot, 2026-12-07 evening: aggregates from crossings.exe (build of crossings.rs in this folder)
+# Workload: rustc 1.99.1 -O --edition 2021 --test properties.rs (experiments/capability-model), sampler at 1 s, 5 s before and after.
+# Edited 2026-12-08: workload pids omitted and trailing spaces removed; no count changed.
+# Other activity: discord-wrapper-5d lane busy, 1-3 cargo/rustc processes of another lane running, about 12 claude, 51-53 chrome, 15 pwsh, 3 codex processes; 361-374 processes in all.
+
+== pilot 0, failed start: the workload's arguments reached rustc as one string (exit 1); kept to show the sampler's cost
+# FLAGGED (added 2026-12-08, review of 2026-12-08): workload_exit is 1, so the tree rows below describe no workload; only the sampler and whole-machine rows mean anything. crossings.exe now refuses such a window unless --allow-flagged is given.
+
+interval_ms,1000 logical_processors,16 workload_pid,(omitted) window_start,5.216 window_end,6.199 workload_exit,1 sampler_cpu_s,5.016 done,11.212
+window: 2.00 s
+measured tree: 0 processes ()
+tree CPU time: 0.00 s (0.00 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                              0            0
+I/O read operations                           0            0
+I/O write operations                          0            0
+I/O other operations                          0            0
+page faults                                   0            0
+system calls (whole machine)             371138       185569
+context switches (whole machine)          33954        16977
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+sampler: 0.61 s CPU (30.5 % of one core), 119 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   3.51 % of a core | tree I/O ops as round trips x  984.5 ns:  0.000 % of a core,  0.000 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   0.82 % of a core | tree I/O ops as round trips x  586.5 ns:  0.000 % of a core,  0.000 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.38 % of a core | tree I/O ops as round trips x  160.5 ns:  0.000 % of a core,  0.000 % of tree CPU
+
+== pilot 1 (raw file deleted after this summary)
+interval_ms,1000 logical_processors,16 workload_pid,(omitted) window_start,5.202 window_end,7.216 workload_exit,0 sampler_cpu_s,5.406 done,12.262
+window: 3.02 s
+measured tree: 2 processes (rustc x1, rustup x1)
+tree CPU time: 2.06 s (0.68 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                            367          122
+I/O read operations                          18            6
+I/O write operations                          0            0
+I/O other operations                       1357          450
+page faults                               46177        15311
+system calls (whole machine)             634508       210381
+context switches (whole machine)          92428        30646
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+sampler: 0.72 s CPU (23.8 % of one core), 379 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   3.98 % of a core | tree I/O ops as round trips x  984.5 ns:  0.045 % of a core,  0.066 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   0.93 % of a core | tree I/O ops as round trips x  586.5 ns:  0.027 % of a core,  0.039 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.43 % of a core | tree I/O ops as round trips x  160.5 ns:  0.007 % of a core,  0.011 % of tree CPU
+
+== pilot2 (raw file deleted after this summary)
+interval_ms,1000 logical_processors,16 workload_pid,(omitted) window_start,5.196 window_end,7.204 workload_exit,0 sampler_cpu_s,5.141 done,12.214
+window: 3.00 s
+measured tree: 2 processes (rustc x1, rustup x1)
+tree CPU time: 2.14 s (0.71 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                            540          180
+I/O read operations                          18            6
+I/O write operations                          0            0
+I/O other operations                       1382          461
+page faults                               48738        16246
+system calls (whole machine)             587341       195780
+context switches (whole machine)          64661        21554
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+sampler: 0.72 s CPU (24.0 % of one core), 201 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   3.70 % of a core | tree I/O ops as round trips x  984.5 ns:  0.046 % of a core,  0.064 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   0.86 % of a core | tree I/O ops as round trips x  586.5 ns:  0.027 % of a core,  0.038 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.40 % of a core | tree I/O ops as round trips x  160.5 ns:  0.007 % of a core,  0.010 % of tree CPU
+
+== pilot3 (raw file deleted after this summary)
+interval_ms,1000 logical_processors,16 workload_pid,(omitted) window_start,5.258 window_end,7.242 workload_exit,0 sampler_cpu_s,5.047 done,12.254
+window: 3.02 s
+measured tree: 3 processes (link x1, rustc x1, rustup x1)
+tree CPU time: 4.89 s (1.62 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                           1133          376
+I/O read operations                         241           80
+I/O write operations                         36           12
+I/O other operations                       2420          802
+page faults                               83031        27521
+system calls (whole machine)             884321       293113
+context switches (whole machine)         277404        91947
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+sampler: 0.70 s CPU (23.3 % of one core), 629 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   5.54 % of a core | tree I/O ops as round trips x  984.5 ns:  0.088 % of a core,  0.054 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   1.29 % of a core | tree I/O ops as round trips x  586.5 ns:  0.052 % of a core,  0.032 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.60 % of a core | tree I/O ops as round trips x  160.5 ns:  0.014 % of a core,  0.009 % of tree CPU
+
+== whole machine, no workload, 30 s (raw file deleted after this summary)
+window: 30.19 s
+measured tree: 0 processes ()
+tree CPU time: 0.00 s (0.00 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                              0            0
+I/O read operations                           0            0
+I/O write operations                          0            0
+I/O other operations                          0            0
+page faults                                   0            0
+system calls (whole machine)            4173238       138251
+context switches (whole machine)         616327        20418
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+sampler: 5.94 s CPU (19.7 % of one core), 2467 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   2.61 % of a core | tree I/O ops as round trips x  984.5 ns:  0.000 % of a core,  0.000 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   0.61 % of a core | tree I/O ops as round trips x  586.5 ns:  0.000 % of a core,  0.000 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.28 % of a core | tree I/O ops as round trips x  160.5 ns:  0.000 % of a core,  0.000 % of tree CPU

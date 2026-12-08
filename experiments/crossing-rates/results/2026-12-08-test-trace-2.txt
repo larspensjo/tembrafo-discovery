@@ -1,0 +1,47 @@
+# Test trace test-2, 2026-12-08 13:41:04.822-13:41:35.140 (local), 30.3 s, no system calls; the admin script as rewritten after the second review. xperf 10.0.26100.9457, 0 lost events and 0 lost buffers (xperf -a tracestats).
+# Run by the owner in an elevated shell, -CheckOnly first ("no kernel, crossings-gpu or WPR session running; elevated"; 11.4 GB physical memory free), then the trace. No sampler, no workload; the machine as it was. Printed lines read from the owner's screenshot by the orchestration session.
+# Printed: both sessions "start returned 0" with logman showing this run's part file; "all sessions confirmed"; ready file written; "bound reached: time"; both "stopped; logman no longer lists it"; "every attempted session is accounted for"; merged 151 MB, stop reason time. The part and ready files were gone afterwards; only the merged trace was left.
+# Purpose: a tool check, not a measurement. Aggregates from crossings.exe etw --machine; the .etl and its dump (329 MB) were deleted after this summary.
+# The trace time (33.70 s, first to last event) includes the start and end rundowns.
+
+trace: 33.70 s from first to last event (the machine-rate denominator), 1697045 events, 109291 not decoded by xperf
+whole machine: 482 rundown processes with an unresolved creator; 1749 counted events after their process ended; 11 counted events without a process
+
+events                                           tree    tree /s  whole machine machine /s
+context switches in (observation)                   -          -         283286       8407
+  of them from another process                      -          -         110488       3279
+system calls                               not traced
+file requests (unvalidated list)                    -          -          71720       2128
+  Create                                            -          -          34751       1031
+  QueryInfo                                         -          -          20571        610
+  DirEnum                                           -          -           5233        155
+  FSCTL                                             -          -           5224        155
+  Read                                              -          -           3495        104
+  Write                                             -          -           1795         53
+  DirNotify                                         -          -            314          9
+  SetInfo                                           -          -            232          7
+  Delete                                            -          -             48          1
+  Flush                                             -          -             32          1
+  Rename                                            -          -             25          1
+disk I/O                                            -          -           1664         49
+virtual memory                                      -          -         121643       3610
+processes and threads started                       -          -            868         26
+DxgKrnl QueuePacket start events                    -          -          13923        413
+DxgKrnl Present events                              -          -            811         24
+DxgKrnl CPU signal events                           -          -           4443        132
+DxgKrnl profiler entries (nested)                   -          -         110158       3269
+file handle cleanup and close                       -          -          53937       1601
+  Close                                             -          -          28612        849
+  Cleanup                                           -          -          25325        752
+file name and rundown records                       -          -              0          0
+file events, unclassified                           -          -            844         25
+  QueryEA                                           -          -            546         16
+  QuerySecurity                                     -          -            296          9
+  SetSecurity                                       -          -              2          0
+
+illustrative prices (whole machine; each event priced as one crossing at the boundary probe's bare-metal means; not a model of a service):
+  system call entries                      not traced: price unavailable
+  file requests (unvalidated list)         71720 (2128/s) x round trip: policy A + TSA 984.5 ns: 0.210 % | old microcode 586.5 ns: 0.125 % | unprotected 160.5 ns: 0.034 % of a core
+  file cleanup and close                   53937 (1601/s) x round trip: policy A + TSA 984.5 ns: 0.158 % | old microcode 586.5 ns: 0.094 % | unprotected 160.5 ns: 0.026 % of a core
+  DxgKrnl queue, present, signal events    19177 (569/s) x round trip: policy A + TSA 984.5 ns: 0.056 % | old microcode 586.5 ns: 0.033 % | unprotected 160.5 ns: 0.009 % of a core
+per Present event (811 events, 24.1/s; not yet validated as frames): (not traced) system calls, 17.2 QueuePacket events, 88.4 file requests

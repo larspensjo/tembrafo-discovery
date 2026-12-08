@@ -1,0 +1,23 @@
+# Test trace test-3, 2026-12-08 14:28:48.595-14:29:18.915 (local), 30.3 s, no system calls; the admin script after the third review's fixes (run lock, early-end and merge-space checks). xperf 10.0.26100.9457, 0 lost events and 0 lost buffers (xperf -a tracestats).
+# Run by the owner in an elevated shell, -CheckOnly first (passed; 11.7 GB physical memory free), then the trace. No sampler, no workload; the machine as it was. Printed exactly the predicted lines: both sessions started and confirmed writing this run's part files, ready file, bound reached: time, both stopped and no longer listed, every attempted session accounted for, merged 129 MB, stop reason time. Afterwards only the merged file was in the folder (no part, ready or lock file).
+# Purpose: a tool check. The first real dump read by the parser as fixed after the third review (required columns, malformed rows counted): accepted, no column refused. The 212 malformed rows were checked by kind before deletion: 199 xperf messages inside the dump ("Error: Description for thread state (9)"), 11 continuation lines of text fields that contain a line break (command lines, console banners), 2 DiskWrite rows with process "Unknown (-1)"; none is a counted file, GPU or switch event. Aggregates from crossings.exe etw --machine; the .etl and its dump (266 MB) were deleted after this summary.
+
+trace: 33.95 s from first to last event (the machine-rate denominator), 1408152 events, 102826 not decoded by xperf
+malformed event rows: 212
+whole machine: 494 rundown processes with an unresolved creator; 519 counted events after their process ended; 2 counted events without a process
+
+events                                           tree    tree /s  whole machine machine /s
+context switches in (observation)                   -          -         225731       6650
+  of them from another process                      -          -          97349       2868
+system calls                               not traced
+file requests (unvalidated list)                    -          -          46014       1355
+disk I/O                                            -          -            562         17
+virtual memory                                      -          -          71351       2102
+processes and threads started                       -          -            544         16
+DxgKrnl QueuePacket start events                    -          -          12679        374
+DxgKrnl Present events                              -          -            697         21
+DxgKrnl CPU signal events                           -          -           4203        124
+DxgKrnl profiler entries (nested)                   -          -         102521       3020
+file handle cleanup and close                       -          -          31992        942
+file events, unclassified                           -          -            632         19
+(file-request, cleanup/close and unclassified kinds as in the tool's output; per-kind rows omitted here)

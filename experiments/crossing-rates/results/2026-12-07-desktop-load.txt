@@ -1,0 +1,102 @@
+# Desktop-load traces, 2026-12-07, run by the owner in an elevated shell. NOT an idle baseline: ordinary desktop load, many applications open, user active
+# (the owner: "I had quite a lot of things open."; he was also answering the orchestration session between about 21:46 and 21:53).
+# xperf 10.0.26100.9457, 0 lost events and 0 lost buffers in both (xperf -a tracestats). Trace times include the start and end rundowns.
+# Aggregates from crossings.exe etw; image names only; the .etl files and their dumps were deleted after this summary.
+
+== idle-1: 21:51:32-21:53:34 (local), 120 s requested, no system calls traced
+trace: 121.80 s, 10676324 events, 103932 not decoded by xperf
+
+events                                       tree    tree /s  whole machine machine /s
+context switches in                             -          -        1443516      11852
+  of them from another process                  -          -         367126       3014
+system calls                           not traced
+file operations                                 -          -         268576       2205
+  Create                                        -          -          65971        542
+  Close                                         -          -          55523        456
+  Cleanup                                       -          -          54892        451
+  QueryInfo                                     -          -          52441        431
+  FSCTL                                         -          -          12535        103
+  DirEnum                                       -          -          10185         84
+  Write                                         -          -           6987         57
+  Read                                          -          -           6462         53
+disk I/O                                        -          -           3655         30
+virtual memory                                  -          -         327663       2690
+processes and threads started                   -          -           2054         17
+GPU submissions                                 -          -         427065       3506
+GPU presents                                    -          -          11222         92
+GPU signals from the CPU                        -          -         233368       1916
+DxgKrnl profiler entries (nested)               -          -        2063497      16942
+
+would-be round trips (whole machine; assumption: each file operation, GPU submission, present and CPU signal becomes one): 940231 (7720/s)
+per present (11222 presents, 92.1/s): 83.8 would-be round trips, (not traced) system calls, 38.1 GPU submissions
+  policy A + TSA   system calls x  189.1 ns:   0.000 % of a core | round trips x  984.5 ns:   0.760 % of a core
+  old microcode    system calls x   44.0 ns:   0.000 % of a core | round trips x  586.5 ns:   0.453 % of a core
+  unprotected      system calls x   20.5 ns:   0.000 % of a core | round trips x  160.5 ns:   0.124 % of a core
+
+top 8 image names by would-be round trips (all processes of a name summed; per second):
+image                        procs   syscalls  win32k  file ops  GPU sub presents  round tr % core A % core RT
+Task Manager.exe                 1          0       -        27     2281       26      2906    0.000    0.286
+Idle                             1          0       -         0        0        0      1062    0.000    0.105
+dwm.exe                          1          0       -         0      579        0       820    0.000    0.081
+pwsh.exe                        29          0       -       675        0        0       677    0.000    0.067
+chrome.exe                      45          0       -        57      425       59       554    0.000    0.055
+MsMpEng.exe                      1          0       -       377        0        0       379    0.000    0.037
+git.exe                         43          0       -       250        0        0       251    0.000    0.025
+services.exe                     1          0       -       251        0        0       251    0.000    0.025
+(% core A: system calls x 189.1 ns; % core RT: would-be round trips x 984.5 ns; both as a share of one core)
+
+== idle-sys-1: 21:54:08-21:54:40 (local), 30 s requested, system calls traced
+trace: 31.63 s, 15991954 events, 101287 not decoded by xperf
+
+events                                       tree    tree /s  whole machine machine /s
+context switches in                             -          -         671787      21236
+  of them from another process                  -          -         165528       5232
+system calls                                    -          -        5923773     187256
+file operations                                 -          -         213840       6760
+  Create                                        -          -          54800       1732
+  Close                                         -          -          42240       1335
+  Cleanup                                       -          -          41653       1317
+  QueryInfo                                     -          -          35106       1110
+  Read                                          -          -          16281        515
+  FSCTL                                         -          -           8896        281
+  DirEnum                                       -          -           8483        268
+  Write                                         -          -           3998        126
+disk I/O                                        -          -           2742         87
+virtual memory                                  -          -         183652       5805
+processes and threads started                   -          -           1415         45
+GPU submissions                                 -          -         122399       3869
+GPU presents                                    -          -           2978         94
+GPU signals from the CPU                        -          -          62696       1982
+DxgKrnl profiler entries (nested)               -          -         588200      18594
+  system calls into ntoskrnl.exe                -          -        4160513     131517
+  system calls into win32k.sys                  -          -        1763260      55738
+
+would-be round trips (whole machine; assumption: each file operation, GPU submission, present and CPU signal becomes one): 401913 (12705/s)
+per present (2978 presents, 94.1/s): 135.0 would-be round trips, 1989.2 system calls, 41.1 GPU submissions
+  policy A + TSA   system calls x  189.1 ns:   3.541 % of a core | round trips x  984.5 ns:   1.251 % of a core
+  old microcode    system calls x   44.0 ns:   0.824 % of a core | round trips x  586.5 ns:   0.745 % of a core
+  unprotected      system calls x   20.5 ns:   0.383 % of a core | round trips x  160.5 ns:   0.204 % of a core
+
+top 8 image names by system calls (all processes of a name summed; per second):
+image                        procs   syscalls  win32k  file ops  GPU sub presents  round tr % core A % core RT
+Task Manager.exe                 1      52185    88 %        28     2306       26      2980    0.987    0.293
+chrome.exe                      52      30620    16 %       133      477       60       689    0.579    0.068
+pwsh.exe                        28      28548     1 %      2723        0        0      2734    0.540    0.269
+MoUsoCoreWorker.exe              1      10440     0 %       710        0        0       710    0.197    0.070
+MsMpEng.exe                      1       8167     0 %      1138        0        0      1146    0.154    0.113
+xperf.exe                        4       7944     1 %       122        0        0       122    0.150    0.012
+dwm.exe                          1       7257    35 %         0      617        0       882    0.137    0.087
+claude.exe                      11       7050     8 %       203        1        0       208    0.133    0.020
+(% core A: system calls x 189.1 ns; % core RT: would-be round trips x 984.5 ns; both as a share of one core)
+
+== counters, 120 s, 22:03:55-22:05:56 (local), run by this session (non-admin), no trace running; 0 cargo/rustc, 12 claude, 51 chrome, 5 msedge, 13 pwsh, 3 codex, 3 node processes, 376 in all; free memory 14.0 GB before and after
+(The raw counter file was deleted before this summary was written; the lines below are copied from crossings.exe's output for it,
+printed in the measuring session's log at 22:06, before the deletion. Rows that are zero without a tree are left out.)
+window: 120.50 s
+system calls (whole machine)           16515780       137064
+context switches (whole machine)        3111733        25824
+lowest available memory in the window: 13683 MB (whole machine)
+sampler: 19.03 s CPU (15.8 % of one core), 4602 context switches
+  policy A + TSA   whole-machine system calls x  189.1 ns:   2.59 % of a core
+  old microcode    whole-machine system calls x   44.0 ns:   0.60 % of a core
+  unprotected      whole-machine system calls x   20.5 ns:   0.28 % of a core

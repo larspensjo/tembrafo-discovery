@@ -1,0 +1,138 @@
+# Traced release builds of discord-wrapper at 73554a4 (root crate), 2026-12-08, run with the orchestration session's go; the owner ran trace-admin.ps1 elevated.
+# Same build as 2026-12-07-build-counters.txt: cargo build --release --offline, 16 logical CPUs, empty CARGO_TARGET_DIR per run, deleted afterwards. The owner's Discord reader (singularity-desktop.exe) was OPEN, from 06:49:13 through both builds (corrected 2026-12-08; this line first said closed): tree rows are unaffected, machine-wide rows and the B2 counter split include it.
+# Alongside: 12 claude, 4 codex, 439-450 processes, no other cargo or rustc. Free memory 10.3-10.7 GB before each build.
+# The sampler (sample-counters.ps1 -WaitForSession crossings-gpu) started cargo 2-3 s after the trace's GPU session appeared; cargo's P-Start is inside each trace.
+# B1: trace build-1, 180 s, no system calls; tracing 06:59:01.241-07:02:01.849, bound reached: time; merged 1,874 MB; cargo (proxy rustup.exe) P-Start 4.13 s, P-End 102.28 s into the trace: the whole build (98.1 s) is traced.
+# B2: trace build-sys-1, 60 s, with system calls; tracing 07:04:06.935-07:05:07.572, bound reached: time; merged 2,427 MB; cargo P-Start 3.48 s into the trace, no P-End: the trace covers the build's first 57.4 s of 93.9 s (61 %).
+# Both traces: lost events and lost buffers UNKNOWN. Corrected 2026-12-08 (review of 2026-12-08): an earlier version of this line said "0 lost events reported by the script", stated without a source; trace-admin.ps1 reports no losses, no xperf -a tracestats was run on these traces, and they are deleted. xperf warned of invalid data events (188,827 and 162,897 events not decoded, one classic class); undecoded events are not lost events.
+# Analysed with crossings.rs and etw.rs after the process-instance fix of 2026-12-08, with --root-pid <workload>. That mode selected every instance with the workload's numeric pid, not only the one the sampler created; whether a later process reused that pid in these traces is unknown (review of 2026-12-08). The tree rates below are per second of the whole trace span (B1 182.53 s, B2 61.99 s), not of the build's lifetime. File operations count every FileIo event except OpEnd, Cleanup and Close included.
+# The .etl files, their dumps (6.0 and 9.1 GB), the counter CSVs and cargo's output were deleted after this summary. Image names only.
+
+== B1 cargo: 'Finished `release` profile [optimized] target(s) in 1m 38s'; 152 Compiling lines; exit code 0
+-- trace build-1, tree of the workload (crossings etw --root-pid <workload>)
+trace: 182.53 s, 25338682 events, 188827 not decoded by xperf
+measured tree: 536 processes (build-script-build.exe x17, build-script-main.exe x1, cargo.exe x1, cl.exe x258, conhost.exe x1, git.exe x16, lib.exe x12, link.exe x40, rustc.exe x188, rustup.exe x2)
+
+events                                       tree    tree /s  whole machine machine /s
+context switches in                       2659890      14573        5157540      28256
+  of them from another process            1415566       7755        2698793      14786
+system calls                           not traced
+file operations                           4307734      23600        6000113      32872
+  Create                                  1414950       7752        1549783       8491
+  Read                                     100751        552        1175970       6443
+  Cleanup                                  859051       4706         972590       5328
+  Close                                    850135       4658         970805       5319
+  DirEnum                                  737300       4039         757427       4150
+  QueryInfo                                216045       1184         337931       1851
+  Write                                    113155        620         148485        813
+  FSCTL                                      6550         36          66615        365
+disk I/O                                    12401         68          38888        213
+virtual memory                             982159       5381        1648142       9030
+processes and threads started                6677         37           9875         54
+GPU submissions                                 0          0         142157        779
+GPU presents                                    0          0           7362         40
+GPU signals from the CPU                     2026         11          43258        237
+DxgKrnl profiler entries (nested)           80991        444         942740       5165
+
+would-be round trips (tree; assumption: each file operation, GPU submission, present and CPU signal becomes one): 4309760 (23612/s)
+  policy A + TSA   system calls x  189.1 ns:   0.000 % of a core | round trips x  984.5 ns:   2.325 % of a core
+  old microcode    system calls x   44.0 ns:   0.000 % of a core | round trips x  586.5 ns:   1.385 % of a core
+  unprotected      system calls x   20.5 ns:   0.000 % of a core | round trips x  160.5 ns:   0.379 % of a core
+DxgKrnl profiler function ids in the tree (unnamed in the dump): 4015 x17819, 4014 x17435, 5043 x15955, 5155 x9339, 4013 x9120, 8009 x6984, 3 x1069, 2000 x1034
+
+-- counters, same run (crossings --workload); processes shorter than a sample are missed, so tree totals are lower bounds
+# ANNOTATED 2026-12-08 (second review of 2026-12-08): not strict lower bounds. This file predates creation-time identities; possible false ancestry can raise the counter totals, missed processes lower them. Kept as recorded; the raw data is deleted.
+window: 99.85 s
+measured tree: 339 processes (build-script-build x3, build-script-main x1, cargo x1, cl x209, git x2, lib x1, link x3, rustc x118, rustup x1)
+tree CPU time: 594.30 s (5.95 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                        1593054        15954
+I/O read operations                       47418          475
+I/O write operations                      79874          800
+I/O other operations                    1926730        19296
+page faults                             6703488        67134
+system calls (whole machine)           25703048       257411
+context switches (whole machine)        6290610        62999
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+lowest available memory in the window: 8285 MB (whole machine)
+sampler: 22.81 s CPU (22.8 % of one core), 14734 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   4.87 % of a core | tree I/O ops as round trips x  984.5 ns:  2.025 % of a core,  0.340 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   1.13 % of a core | tree I/O ops as round trips x  586.5 ns:  1.206 % of a core,  0.203 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.53 % of a core | tree I/O ops as round trips x  160.5 ns:  0.330 % of a core,  0.055 % of tree CPU
+
+== B2 cargo: 'Finished `release` profile [optimized] target(s) in 1m 33s'; 152 Compiling lines; exit code 0
+-- trace build-sys-1 (first 57.4 s of the build), tree of the workload
+trace: 61.99 s, 65520080 events, 162897 not decoded by xperf
+measured tree: 534 processes (build-script-build.exe x17, build-script-main.exe x1, cargo.exe x1, cl.exe x258, conhost.exe x1, git.exe x16, lib.exe x12, link.exe x39, rustc.exe x187, rustup.exe x2)
+
+events                                       tree    tree /s  whole machine machine /s
+context switches in                       2280955      36794        3381905      54553
+  of them from another process            1150075      18552        1858295      29976
+system calls                             12943112     208784       24106411     388858
+file operations                           4276500      68984        4950899      79862
+  Create                                  1412059      22778        1479639      23868
+  Close                                    847556      13672         906768      14627
+  Cleanup                                  856213      13811         905729      14610
+  DirEnum                                  737163      11891         743239      11989
+  Read                                      91091       1469         460876       7434
+  QueryInfo                                210634       3398         268649       4334
+  Write                                    110852       1788         127201       2052
+  FSCTL                                      3918         63          46030        743
+disk I/O                                     2197         35          13635        220
+virtual memory                             892607      14399        1095085      17665
+processes and threads started                6512        105           7277        117
+GPU submissions                                 0          0          37043        598
+GPU presents                                    0          0           1450         23
+GPU signals from the CPU                      752         12          10833        175
+DxgKrnl profiler entries (nested)           43369        700         263675       4253
+  system calls into ntoskrnl.exe         12939602     208727       21951026     354090
+  system calls into win32k.sys               3510         57        2155385      34768
+
+would-be round trips (tree; assumption: each file operation, GPU submission, present and CPU signal becomes one): 4277252 (68996/s)
+  policy A + TSA   system calls x  189.1 ns:   3.948 % of a core | round trips x  984.5 ns:   6.793 % of a core
+  old microcode    system calls x   44.0 ns:   0.919 % of a core | round trips x  586.5 ns:   4.047 % of a core
+  unprotected      system calls x   20.5 ns:   0.427 % of a core | round trips x  160.5 ns:   1.107 % of a core
+DxgKrnl profiler function ids in the tree (unnamed in the dump): 4014 x8905, 4015 x8798, 5043 x8508, 5155 x5698, 8009 x4340, 4013 x4235, 3 x1062, 2000 x1027
+
+-- counters, same run
+window: 94.92 s
+measured tree: 336 processes (build-script-build x2, build-script-main x1, cargo x1, cl x214, git x2, lib x1, link x6, rustc x108, rustup x1)
+tree CPU time: 593.55 s (6.25 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                        1565042        16488
+I/O read operations                       48479          511
+I/O write operations                      77487          816
+I/O other operations                    2025711        21341
+page faults                             6801782        71659
+system calls (whole machine)           27911550       294057
+context switches (whole machine)        5512847        58079
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+lowest available memory in the window: 8268 MB (whole machine)
+sampler: 22.12 s CPU (23.3 % of one core), 11394 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   5.56 % of a core | tree I/O ops as round trips x  984.5 ns:  2.232 % of a core,  0.357 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   1.29 % of a core | tree I/O ops as round trips x  586.5 ns:  1.330 % of a core,  0.213 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.60 % of a core | tree I/O ops as round trips x  160.5 ns:  0.364 % of a core,  0.058 % of tree CPU
+
+-- machine-wide system calls from B2's counters: first 57.6 s of the build 23,145,414 (401,663/s); remaining 36.3 s 4,519,123 (124,549/s); whole build 27,664,537

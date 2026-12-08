@@ -1,0 +1,1057 @@
+# Crossing rates of the selected applications (R05, R06)
+
+How often do a game, a complete build and the idle machine cross into the
+kernel, and into what would be another application or service on
+Tembrafo, per second, per frame and per compiled crate? At the bare-metal
+costs the [boundary probe](../boundary-probe/README.md#mitigation-rows-on-bare-metal-with-the-tsa-microcode-2026-12-07-r25)
+measured (policy A with the TSA microcode: 189 ns per system call, 985 ns
+per round trip into another address space), what share of the run time
+would those crossings take, and does the wall-less path's saving exceed
+the 1 % yardstick for either workload?
+
+The owner confirmed this step on 2026-12-07 and named the workloads: the
+Meridian game (the OML engine with the spaceship bundle) and a compiler
+run or complete build
+([answer](../../research/security/application.md#open-owner-questions),
+[next step](../../handoff.md#next-step)). Rates on Windows only
+approximate what the applications would do on Tembrafo's interface.
+
+## Hardware and software
+
+The workstation of the [lab inventory](../../environment.md): Ryzen 7
+5800X3D (16 logical processors), RTX 3070 Ti (driver 32.0.16.2147),
+Windows 11 Home build 26300 under Hyper-V with virtualization-based
+security, sv-SE locale. Windows Performance Toolkit 10.0.26100 (`xperf`,
+`wpa`) was already installed; `typeperf`, `logman`, `tracerpt` and `wpr`
+ship with Windows. rustc 1.99.1.
+
+## Method
+
+Two levels, so that the cheap one can run without administrator rights
+and the expensive one only in short, bounded windows.
+
+**Counters, no administrator rights**
+([`sample-counters.ps1`](sample-counters.ps1)). About once a second the
+script reads the System, Process, Thread, GPU Engine and Memory counter
+categories as raw cumulative values, through
+`PerformanceCounterCategory.ReadCategory`, and appends them to a CSV file
+under `%TEMP%\crossing-rates\`. It can start one workload and mark when it
+started and ended. Each process row carries the process's creation time
+(the "elapsed time" counter's raw value, a UTC FILETIME equal to
+`Process.StartTime`), each snapshot the wall clock, and the workload's
+own start time is recorded; files written before 2026-12-08 lack these
+fields. Since the third review of 2026-12-08 each thread row also
+carries the thread's creation time, each GPU row its engine's identity
+(`luid_…_phys_N_eng_N`), and the file names the .NET type of the system
+call and context-switch counters (`RateOfCountsPerSecond32` on this
+machine: a 32-bit raw value that wraps).
+**Waiting for a trace, `-WaitForTag TAG`** (since the review of
+2026-12-08; it replaced `-WaitForSession`, which polled `logman` for the
+GPU session). `trace-admin.ps1 -Tag TAG` writes
+`%TEMP%\crossing-rates\TAG.ready` once it has confirmed both its sessions
+writing this run's part files, and deletes it before it stops them. The
+sampler starts the workload only if that file exists, was written after
+the sampler started, names exactly this tag's two part files, and both
+are regular files held open by their writer, shown by an exclusive open
+refused with a sharing violation (since the third review: before it,
+any paths were accepted and any refusal counted, so a ready file naming
+two directories passed); it checks this at every sample of the wait and the pre-roll and
+once more right before the launch, and checks the deadline after each
+check. A ready file present at its start refuses, a trace that stops
+being ready in the pre-roll refuses, and a trace that ends while the
+workload runs is recorded as `ready_gone`, but only if the workload is
+still running when the sampler sees the trace gone; if both ended between
+two samples, which ended first is unknown, and the sampler records
+`ready_gone_order_unknown` (third review: before it, that case was
+recorded as `ready_gone` and the analysis refused a run that may have
+been fully traced). No refusal starts the
+workload. Every run of the sampler also refuses if a trace part file
+(`*.kernel.etl`, `*.gpu.etl`) in `%TEMP%\crossing-rates` cannot be opened
+exclusively: without administrator rights that is the only sign of a
+running kernel session (see below).
+[`sample-counters.tests.ps1`](sample-counters.tests.ps1) runs the real
+sampler twelve times with `TEMP` redirected and this script playing the
+trace's part (a leftover ready file, never ready, ready after 2 s, part
+files not held, a stale ready file, a trace that ends in the pre-roll,
+ready only after the deadline, another tag; since the third review, a
+ready file naming directories, one naming another tag's held files, a
+workload and trace both ending between samples, and a trace ending under
+a running workload), and tests the held check alone on a held, a free,
+a missing and an access-denied file (only the held one counts); all
+pass. Three mutants of the third review's fixes (any open failure counts
+as held, any named files accepted, every trace end recorded as
+`ready_gone`) each fail their case. Of five mutants,
+four fail their case; the fifth, without the per-sample pre-roll check,
+passes because the check at launch catches the same case, and removing
+both fails.
+[`crossings.rs`](crossings.rs) then finds the measured process tree and
+sums, per process and per thread, the increase of each count over the
+window. A process is its pid and creation time, since Windows reuses
+pids; its creator is the process holding the creator pid that was created
+last at or before it. Files without creation times fall back to the
+rule of 2026-12-07 (see "A correction found in these runs" below) and the
+report says so. A window whose workload failed or did not end, whose
+sampler did not finish, or whose trace ended under the workload is
+refused unless `--allow-flagged` is given, and then each reason is
+printed as `FLAGGED`; a file without a window end (the sampler stopped
+at `-MaxWorkloadSeconds`) then ends at its last complete snapshot, and
+says so. `ready_gone_order_unknown` is printed as a `NOTE`, not refused.
+Since the third review of 2026-12-08: machine and thread counts are
+summed over adjacent samples, modulo 2^32 for a 32-bit counter (a
+rollover had zeroed a window); a thread is its process instance, thread
+id and creation time, and in older files a thread that disappears for a
+sample or whose count drops starts a new lifetime (a reused thread id
+had cancelled a thread's count); and each GPU engine is differenced on
+its own before the sum by engine type (summing first had hidden the
+increase of an engine that disappeared). Older files without the counter
+type, thread creation time or engine identity print the width assumed
+and that the GPU figure is ambiguous.
+
+| Per process tree | Whole machine only |
+| --- | --- |
+| CPU time, page faults, I/O read, write and other operations (files, network and devices together), context switches (summed over the tree's threads), GPU engine running time per engine type | System calls, context switches, available memory |
+
+Three choices were measured before the pilot (2026-12-07):
+
+- `Get-Counter` and `typeperf` with `Process(*)` expand the instance
+  list once and never see a process started later; a fresh `Get-Counter`
+  call does, but reading every thread that way took about 26 s and 38 s
+  of CPU per sample. `ReadCategory` reads all four categories, with about
+  6,150 threads, in 0.07–0.11 s of CPU once warm.
+- The counter names are localized: the category is "Tråd", and the keys
+  come back in English for System and Process and in Swedish for Tråd.
+  The script accepts both.
+- The physical-disk category ("Fysisk disk") returned no instances
+  through `ReadCategory`, so disk transfers are left to the kernel trace.
+
+**Kernel trace, run by the owner in an administrator shell**
+([`trace-admin.ps1`](trace-admin.ps1); the orchestration session reads it
+first). Its header states what it starts (the NT Kernel Logger and one
+DxgKrnl session), what it leaves behind (one `.etl` file under
+`%TEMP%\crossing-rates\`), its bounds (a `-Seconds` target on a monotonic
+clock, checked every 250 ms; ETW's `-MaxFile` per session, at least
+1,024 MB, and a stop at the cap minus max(5 %, 768 MB)), its requested buffer memory (up to 640 MB non-paged, which
+ETW may adjust), its checks in order, and the assumptions they rely on.
+Since the third review of 2026-12-08, a run lock
+(`trace-admin.lock`, opened exclusively before any check, held until
+the merge is done and deleted by Windows when the handle closes) refuses
+a second invocation of any tag: two runs with the same tag could both
+pass the checks, and the loser's cleanup then saw the winner's session
+writing the same part file, stopped it and deleted its ready file. A
+session confirmed at the start but gone before the stop ended early, so
+its part file does not cover the run: nothing is merged. Check 4 now
+budgets four times `-MaxFileMB` (two full parts and a merged copy as
+large as both), and the free space is checked again against the parts'
+actual size right before the merge.
+Since the two reviews of 2026-12-08, each session is marked attempted
+before its start runs, and confirmed only if the start returned 0 and
+`logman`'s `Output Location` field is, as a whole normalized path, this
+run's part file (a longer name that starts the same, the path in another
+field, two such fields or a missing one do not count). In a `finally`
+block every attempted session is resolved on its own: not listed means
+nothing to stop; shown writing this run's file at that moment (checked
+again right before the stop) means stopped, and then it must be gone;
+anything else (another file, `logman` failing after two retries, an
+answer it cannot read) means NOT stopped and reported unresolved. No
+remembered start result authorizes a stop. The script thus never stops a
+session it cannot show to be its own, at the price of possibly leaving
+its own running; such a leftover is the user's to resolve by hand, as the
+header says, and ETW's `-MaxFile` cap is the backstop. One race remains:
+`xperf -stop` stops by name, so a session of the same name started by
+another program in the milliseconds between the check and the stop would
+be stopped. Any failed start, unresolved session or failed merge merges
+and deletes nothing, names the part files kept, and exits with code 4;
+the success line prints only when every attempted session is stopped and
+gone, or was never running. ETW sessions outlive the process that
+started them: if the script is interrupted before or during its
+`finally` block, its sessions keep tracing until ETW's own size limit. A
+later run's check 5 then reads each busy session's `Output Location` and
+prints a stop command only for a session whose location is, whole, one
+of this script's part files; a kernel logger it cannot query or that
+writes elsewhere gets none, since `xperf -stop` stops whichever kernel
+logger runs. It stops nothing itself.
+[`trace-admin.tests.ps1`](trace-admin.tests.ps1) loads the script's
+functions without running it and tests them against a mocked `xperf` and
+`logman`: 43 cases (70 checks), including the four faults the first
+review reproduced (a GPU stop that throws, a failed empty listing, a stop
+that returns 1, a session still running) and the three the second review
+reproduced (a failed start stopped on an unknown `logman` answer, an
+interruption after a start leaving the session unstopped, an extended
+filename counted as this run's). This session reproduced the second
+review's three on the staged script before fixing them. Seven mutants,
+each putting one of those faults back, fail their cases. The third
+review's three script faults (two runs with one tag, a session that ends
+early, the space during the merge) were reproduced on the staged script
+first; four more mutants, one per fix, fail their cases. Cases 34–36
+check the last stdout line every run now ends with (see the empty run
+below); three mutants (no last line, no catch, a refusal that bypasses
+the outcome record) fail them. Cases 37–40 check the size bound after
+test-6 (the margin for three caps, the refusal of a cap below 1,024 MB in
+the function and the whole script, a size stop seen within 250 ms); four
+mutants, one per change, fail them. Case 41 interrupts a real run with a
+real Ctrl+C: the script runs in a child pwsh with its own hidden console
+and `-TestWaitSeconds 30`, and a second process attaches to that console
+and sends CTRL_C_EVENT; on the script as it was before the exit-5 change
+it reproduced test-8 without administrator rights (exit 0, "without an
+outcome"), and a mutant without `[Environment]::Exit(5)` fails it. Cases
+42–43 check the refusal of a start other than `pwsh -File` (six command
+lines, and the whole script started with `&`); a copy whose check always
+accepts fails them. Not testable
+without administrator rights: whether elevated `logman` prints the
+kernel logger's and `crossings-gpu`'s `Output Location` as the `-f` path
+(A8; if not, nothing is confirmed or stopped, both are reported
+unresolved, and the run exits with code 4), a start that collides with a
+running kernel logger (A2), the real start, stop, merge and ready file,
+the size stop, recovery from an interruption, and a real Ctrl+C during
+an elevated start or query. The [test trace of
+2026-12-08](#test-trace-of-the-rewritten-script-2026-12-08) has since
+confirmed A8 and run the real start, stop, merge and ready file once;
+the elevated tests that followed are listed under [Elevated tests ended
+2026-12-08](#elevated-tests-ended-2026-12-08).
+**Which sessions can be seen, corrected 2026-12-08** (assumption A1 in
+the header). Elevated, `logman query -ets` lists the kernel session as
+`NT Kernel Logger` (the owner, during the `build-sys-1` trace), so the
+script's own check 5 and its after-stop check see it. Not elevated, the
+same command lists `crossings-gpu` but never the kernel session (seen
+during `build-1`), `logman query "NT Kernel Logger" -ets` is refused, and
+the counter category of ETW sessions lists neither. Every non-elevated
+"no session left" check made before 2026-12-08 was therefore blind to
+the kernel logger; only `crossings-gpu` was really checked. Without
+administrator rights, a running or merging trace of this script shows as
+a part file that cannot be opened exclusively (checked during the
+`build-1` merge, free once it ended); a kernel session started by
+anything else stays invisible.
+System calls (`-Syscalls`) are traced only in short windows, because
+each logs two events. Workloads also run without tracing, but the timing
+differences so far (one run each) cannot isolate the tracing's own cost.
+Every trace gets `xperf -a tracestats` before it is deleted, and its lost
+events and buffers are recorded; a trace without that record has unknown
+losses. The DxgKrnl rows are counts of provider events, not yet
+calibrated against known GPU work (see the planned calibration below).
+
+**What would become a cross-application call on Tembrafo** is not
+established. Since the review of 2026-12-08 `crossings etw` prices each
+class of events on its own, as an illustration (one crossing per event at
+the boundary probe's means), never as one sum: system call entries;
+file requests (Create, Read, Write, SetInfo, QueryInfo, DirEnum,
+DirNotify, Flush, FSCTL, Delete, Rename and the path forms; a list not
+yet validated against a known call sequence); file cleanup and close
+(consequences of a handle's end); and DxgKrnl queue, present and signal
+events. Name and rundown records and unknown kinds are counted apart and
+not priced. A real price needs a Tembrafo scenario that says which system
+calls are common to both designs, which a service request replaces, and
+which round trips it adds; the Windows counts cannot bound a service's
+fan-out, batching, caching or copying.
+
+**Private data.** The raw counter file names every process on the machine
+by image name; a kernel trace also holds file paths. Both stay under
+`%TEMP%`, are never copied into the repository or published, and are
+deleted once the aggregates are checked. `crossings.exe` filters to the
+measured tree before it prints; without `--top` the only names it prints
+are image names inside that tree, and with `--top` it prints the image
+names of the busiest other programs too (as in the desktop-load results).
+Only its output goes to [`results/`](results/): counts, times and
+executable names, no file paths, no user name and, since 2026-12-08, no
+process ids.
+
+## Command
+
+```powershell
+$B = "$env:TEMP\crossings-build"; New-Item -ItemType Directory -Force $B | Out-Null
+rustc --edition 2021 --test crossings.rs -o $B\crossings_test.exe; & $B\crossings_test.exe
+rustc -O --edition 2021 crossings.rs -o $B\crossings.exe
+# The pilot: a rustc build as the workload, 5 s before and after.
+$f = pwsh -NoProfile -File sample-counters.ps1 -Tag pilot -PreSeconds 5 -PostSeconds 5 `
+    -WorkloadExe (Get-Command rustc).Source `
+    "-WorkloadArgs:-O --edition 2021 --test properties.rs -o $B\properties_test.exe" `
+    -WorkDir ..\capability-model | Select-Object -Last 1
+$sampleOk = $LASTEXITCODE -eq 0 -and $f
+& $B\crossings.exe $f --workload        # or --machine, --root-pid N, --root-name NAME; --allow-flagged
+$sampleOk = $sampleOk -and $LASTEXITCODE -eq 0
+# A kernel trace, in an elevated shell, always as its own process with
+# pwsh -File: started with & or dot-sourced it is refused, since an
+# interrupted run ends its process (exit 5), which would close that shell.
+pwsh -NoProfile -File trace-admin.ps1 -Tag idle-1 -Seconds 120 -CheckOnly
+pwsh -NoProfile -File trace-admin.ps1 -Tag idle-1 -Seconds 120
+# Dump it (no administrator rights) and aggregate; deleting is the step below.
+$x = 'C:\Program Files (x86)\Windows Kits\10\Windows Performance Toolkit\xperf.exe'
+$t = "$env:TEMP\crossing-rates\idle-1"                        # this run's trace, by its tag
+& $x -i "$t.etl" -a tracestats      # lost events and buffers: write both down
+$traceOk = $LASTEXITCODE -eq 0
+& $x -i "$t.etl" -o "$t.csv"
+$traceOk = $traceOk -and $LASTEXITCODE -eq 0
+& $B\crossings.exe etw "$t.csv" --machine   # or --root-start PID SAMPLER_PID, --root-name NAME
+$traceOk = $traceOk -and $LASTEXITCODE -eq 0
+# The scripts' tests, no administrator rights, nothing traced:
+pwsh -NoProfile -File trace-admin.tests.ps1; pwsh -NoProfile -File sample-counters.tests.ps1
+```
+
+Deleting is a separate step, typed by hand only after the aggregate and
+the loss record are saved under `results/` and checked; the block above
+deletes nothing. PowerShell runs each pasted line even after a native
+command failed, so each delete is guarded by the exit codes recorded
+above: a failed or skipped step (a full disk during the dump, an
+analysis that refuses a layout or a flagged window) leaves the variable
+false or unset, and the files are kept. Delete this run's files only,
+never the whole folder: it can hold another tag's unprocessed trace, a
+sampler's CSV, or part files kept after a failed merge.
+
+```powershell
+# This run's sampler files (the CSV and, if a workload ran, its .stdout.txt and .stderr.txt):
+if ($sampleOk) { Remove-Item -LiteralPath $f, ($f -replace '\.csv$', '.stdout.txt'), ($f -replace '\.csv$', '.stderr.txt') -ErrorAction SilentlyContinue } else { "sampler or analysis failed or did not run: files kept" }
+# This trace and its dump:
+if ($traceOk) { Remove-Item -LiteralPath "$t.etl", "$t.csv" } else { "tracestats, dump or analysis failed or did not run: trace kept" }
+```
+
+`-WorkloadArgs:` must be written with the colon, or `pwsh -File` takes an
+argument that starts with `-` for one of its own.
+
+`trace-admin.ps1` ends every run with the stdout line `trace-admin ended:
+exit N (outcome)`. Exit codes: 0 merged, or checks passed with
+`-CheckOnly`; 1 an unexpected error (its message on stderr); 3 refused
+before anything started; 4 not merged (a failed or incomplete capture, an
+unresolved session, too little space or a failed merge; part files
+kept); 5 interrupted, for example by Ctrl+C (sessions stopped where shown
+to be this run's, no merge, part files kept).
+
+## Counter pilot, 2026-12-07
+
+At about 20:53–20:55, with the orchestration session's go: three runs of
+a single-file `rustc -O --test properties.rs` build of the
+[capability model](../capability-model/README.md), and 30 s with no
+workload. "Idle" is relative: the discord-wrapper lane was busy, one to
+three `cargo` or `rustc` processes of another lane ran, and about 12
+`claude`, 51–53 `chrome`, 15 `pwsh` and 3 `codex` processes were up
+(361–374 processes in all); free memory 11.5–14.8 GB. A fourth run, the
+first, failed to start its workload (its arguments reached rustc as one
+string; `workload_exit` 1) and is kept only for the sampler's cost. Its
+tree rows describe no workload. It was analysed without comment on
+2026-12-07; its aggregates now carry a `FLAGGED` line, and since
+2026-12-08 `crossings.exe` refuses such a window unless `--allow-flagged`
+is given (review of 2026-12-08).
+[Aggregates](results/2026-12-07-counter-pilot.txt).
+
+| Run | Tree seen | Tree CPU | Context switches | I/O ops (read / write / other) | Page faults | Machine system calls/s |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | rustup, rustc | 2.06 s | 367 | 18 / 0 / 1,357 | 46,177 | 210,381 |
+| 2 | rustup, rustc | 2.14 s | 540 | 18 / 0 / 1,382 | 48,738 | 195,780 |
+| 3 | rustup, rustc, link | 4.89 s | 1,133 | 241 / 36 / 2,420 | 83,031 | 293,113 |
+| No workload, 30 s | — | — | — | — | — | 138,251 |
+
+- **The tree is found and nothing else is named.** `rustup`, the
+  toolchain shim, starts `rustc`, which starts `link`. Each build took
+  about 2 s.
+- **Short processes slip between readings.** Only run 3 caught the
+  linker, and with it the tree's CPU time was 4.89 s against
+  2.06–2.14 s. A process that lives less than one interval is missed, and
+  so is the last interval of every process that exits. A build runs many
+  short processes, so its counts need the kernel trace. The counters are
+  not a strict lower bound either: until 2026-12-08 their tree rule
+  could also merge a replacement process or adopt an unrelated child
+  (see "A correction found in these runs").
+- **Illustration only:** 1,400–2,700 I/O operations priced at 985 ns
+  each would be 0.05–0.09 % of one core over the window (*assumption:*
+  every I/O operation becomes one cross-application round trip, which
+  is not established; see "What would become a cross-application
+  call").
+- **The machine's system calls cannot be attributed at this level.**
+  138,000 per second with no workload and 196,000–293,000 during the
+  builds, at 189 ns each, are 2.6–5.5 % of one core, but how many of them
+  the build made needs the kernel trace.
+- **The sampler costs about a quarter of one core**: 0.61–0.72 s of CPU
+  over windows of 2–3 s, and 5.94 s over 30 s (19.7 %). It is never part
+  of the measured tree, but it adds to the whole-machine rows.
+
+## Test trace, 2026-12-07
+
+The owner ran `trace-admin.ps1` in an elevated shell at 21:43:37–21:44:08:
+`-CheckOnly`, then 30 s without system calls (`-Tag test-1`). It printed
+every check, both stop commands, "bound reached: time", "both sessions
+stopped" and the merged file, 196 MB; no warning. At 21:46 the
+orchestration session found no kernel, `crossings-gpu` or WPR session
+running and only the merged file left. `xperf -a tracestats` reports 0
+lost events and 0 lost buffers. The start, the stop and the merge are
+therefore tested; the size bound is not, since the run stopped on time.
+
+**The trace part of the analysis** ([`etw.rs`](etw.rs), `crossings etw`)
+was written against this trace's dump. `xperf -i x.etl -o x.csv` (no
+administrator rights needed) writes a text dump in the system's ANSI code
+page, with a header that lists every event's columns; the code takes each
+column's position from that header, requires the same position in every
+version of an event, and refuses a counted event without a process
+column. Four tests cover it; a build that also counts completions
+(`FileIoOpEnd`) and one that counts switches from the idle process as
+cross-process switches each fail a test. The dump of the 196 MB trace is
+376 MB and is read in about 1.4 s.
+
+**What the keywords give.** The kernel session gives process and thread
+rundowns and starts, context switches with both sides, file operations
+with the issuing process (and `FileIoOpEnd` completions, not counted),
+disk I/O and virtual memory. The DxgKrnl session gives, per process,
+command-buffer submissions (`QueuePacket/win:Start`), presents
+(`Present/win:Info`), CPU-side signals
+(`VidSchiSignalSynchronizationObjectFromCpu`), and profiler entries
+(`Profiler/win:Start`) whose function is a number only; one kernel call
+can log several nested entries, so they are reported apart, not as
+crossings. 80,479 of 2,022,532 events were not decoded by xperf (one
+classic event class).
+
+**Whole machine, 30 s, nothing measured in particular**
+([aggregates](results/2026-12-07-test-trace.txt)): 8,036 context
+switches per second into non-idle threads, 2,343 of them from another
+process; 1,325 file operations, 43 disk I/Os, 1,442 GPU submissions, 47
+presents and 868 CPU-side GPU signals per second, as provider-event
+counts not yet calibrated against known GPU work. Priced as one round
+trip each, purely as an illustration, 3,681 per second would be 0.36 % of
+one core at 985 ns.
+The desktop compositor alone logged 550 GPU queue events per second and no
+file operations, consistent with per-process attribution; that each event
+belongs to the process named in its column is not yet validated for
+asynchronous or interrupt-time work. The
+trace time, 32.44 s, includes the start and end rundowns.
+
+**File size.** 196 MB for 30 s without system calls: about 800 MB for
+the 120 s idle run, and a build that writes many files could reach the
+2,048 MB default within its 2–3 minutes, more with system calls. When a
+part file reaches the cap minus max(5 %, 768 MB) (95 % until test-6,
+below), the script stops both sessions ("bound reached: size"), so the
+trace covers less than the requested time. That stop is a safety net
+that leaves a partial sample; a build trace sizes the cap so the time
+bound comes first. Rates over the covered time stay valid, but only if their
+denominator is the covered time (see "Traced builds" for the dump span
+versus the workload's lifetime), and totals per build would be partial
+and are then reported as such. The 2026-12-08 build traces therefore ran
+the whole build without system calls (B1) and system calls only in a
+window (B2). With system calls B2 logged about 40 MB per second, so a
+whole build of about 100 s with its margins needs about 6 GB in the
+kernel part; `-MaxFileMB` allows up to 8,192 since the third review of
+2026-12-08 (it was 4,096), and check 4 then asks for 20 + 4 × 8 GB free.
+
+## Desktop load, 2026-12-07
+
+Planned as the idle baseline; it is not one. The owner ran two traces in
+an elevated shell, `idle-1` (21:51:32–21:53:34, 120 s, no system calls)
+and `idle-sys-1` (21:54:08–21:54:40, 30 s, with system calls), with "quite
+a lot of things open", and he was answering the orchestration session
+until about 21:53. Both are labelled **ordinary desktop load, many
+applications open, user active**, and neither is subtracted from a
+workload as a clean floor. Both ended on time with 0 lost events and 0
+lost buffers by `xperf -a tracestats` (909 and 632 MB). This session then sampled counters for
+120 s (22:03:55–22:05:56) with no trace running.
+[Aggregates](results/2026-12-07-desktop-load.txt).
+
+The system-call trace names the events `SysCallEnter` and `SysCallExit`,
+with the calling process and, without symbols, only the kernel module of
+each service: `ntoskrnl.exe` or `win32k.sys`. `crossings` counts the
+entries, splits them by module, and lists the busiest image names
+(`--top`).
+
+| Per second, whole machine | `idle-1` (121.8 s) | `idle-sys-1` (31.6 s) |
+| --- | --- | --- |
+| System calls | not traced | 187,256 (ntoskrnl 131,517; win32k 55,738) |
+| Context switches into non-idle threads | 11,852 | 21,236 |
+| File operations | 2,205 | 6,760 |
+| GPU submissions / presents / CPU-side signals | 3,506 / 92 / 1,916 | 3,869 / 94 / 1,982 |
+| Illustration: file operations, submissions, presents and signals as one round trip each | 7,720 | 12,705 |
+| … at 189 ns per system call | — | 3.5 % of one core |
+| … at 985 ns per round trip | 0.76 % of one core | 1.25 % of one core |
+
+The counter sample ten minutes later counted 137,064 system calls per
+second (2.6 % of one core at 189 ns) without a trace running.
+
+- **The busiest programs** in `idle-sys-1`, by image name: Task Manager,
+  52,185 system calls per second, 88 % of them into `win32k.sys`, and
+  2,306 GPU submissions per second; Chrome's 52 processes, 30,620; the
+  28 `pwsh` processes (other sessions' tool shells), 28,548 and 2,723
+  file operations; Windows Update's scanner, 10,440; Defender, 8,167;
+  xperf's own four processes, 7,944; the desktop compositor, 7,257; the
+  11 `claude` processes, 7,050. Task Manager alone, open on the desktop,
+  would cost about 1 % of one core in system calls at 189 ns.
+- **Some events belong to no application.** The kernel logs part of the
+  GPU work in interrupt context, under the idle process: 1,062 would-be
+  round trips per second in `idle-1`. They are in the whole-machine
+  figures; a process tree never includes them.
+- **The tracer's own load is visible.** xperf's processes made 7,944
+  system calls per second, about 4 % of the traced machine's calls. The
+  cost of logging each event inside the kernel is not separable here,
+  and the build's runs did not separate it either (see "Traced builds").
+- **What symbols would add.** Without them a `win32k.sys` call is only
+  "graphics or windowing". The GPU events cover the graphics kernel's
+  submissions, presents and signals per process, so the gap matters only
+  if Meridian makes many more `win32k.sys` calls per frame than GPU
+  events; then names would tell graphics calls from window and input
+  calls.
+
+## Untraced builds, 2026-12-07
+
+Three counter-only runs of the build below (B0, B3, B4) at 22:43–22:49,
+with the orchestration session's go, one after another, each from an
+empty `CARGO_TARGET_DIR` deleted afterwards. The owner was away and the owner's
+Discord reader closed; alongside ran 12 `claude` and 4 `codex` processes,
+about 395 in all, and no other `cargo` or `rustc`. Free memory before
+each build was 14.2–14.3 GB. All three exited with code 0 and compiled
+152 packages. [Aggregates](results/2026-12-07-build-counters.txt).
+
+| Run | cargo's time | Window | Processes seen in tree | Tree CPU (cores) | I/O ops (read / write / other) | Context switches (tree) | Machine system calls/s | Lowest free memory |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| B0 | 1 m 34 s | 96.2 s | 333 | 585.3 s (6.09) | 46,157 / 81,854 / 1,900,998 | 1,392,241 | 239,527 | 12,016 MB |
+| B3 | 1 m 29 s | 91.0 s | 321 | 583.6 s (6.41) | 47,100 / 80,372 / 1,874,288 | 1,318,542 | 228,763 | 12,304 MB |
+| B4 | 1 m 30 s | 92.0 s | 322 | 583.3 s (6.34) | 46,406 / 79,910 / 1,943,071 | 1,489,509 | 237,309 | 12,222 MB |
+
+- **The spread is small.** cargo's time 89–94 s, the first build
+  the slowest (whether the OS file cache was cold was not recorded); tree CPU 583–585 s; I/O operations 2.00–2.07
+  million. The tree held `cargo`, `rustup`, about 100–113 `rustc`, about
+  200 `cl` (the C compiler for the bundled SQLite and other C code), 5–9
+  `link`, build scripts and `git`.
+- **Memory.** The machine's free memory fell by about 2.0–2.2 GB at its
+  lowest, build and sampler together.
+- **I/O counts.** About 21,000–22,500 I/O operations per second,
+  13,200–13,600 per package. *Illustration only:* at 985 ns each they
+  would be 2.1–2.2 % of one core, or 0.34–0.35 % of the build's own CPU
+  time.
+- **System calls, estimate.** The machine made 229,000–240,000 system
+  calls per second during the builds, against 137,064 in the counter
+  sample at 22:04 with no build. *If* the whole difference is the build's
+  (the baseline was taken at another time, with other sessions' work),
+  that is 92,000–102,000 per second, which at 189 ns are 0.27–0.32 % of
+  the build's CPU time. B2's trace will attribute them.
+- **Not bounds.** Processes that start and end between two samples are
+  not seen: 152 packages compiled, but only 101–113 `rustc` processes
+  were sampled, which biases the totals down. The tree rule of the time
+  could also add an unrelated child or merge a replacement process,
+  which biases them up (review of 2026-12-08), so these counts bound
+  nothing strictly; the trace (B1) gives the build's totals.
+- **The sampler** took 20.1–20.3 % of one core.
+
+**A correction found in these runs.** The first analysis attributed
+processes to the tree by creator pid alone. Windows reuses pids, and B3's
+"tree" then included `codex`, `node`, `node_repl` and `cmd` processes
+that had run since before the build: one of them named as its creator a
+long-dead pid that a build process received later. B0's included `bash`
+and two `pwsh`. The same rule merged build processes that reused a pid,
+so it also undercounted the tree (B0: 284 processes, 163 `cl`, against
+333 and 203 now). The figures above come from the rule of 2026-12-07:
+an instance is a pid with the same name and creator over consecutive
+samples, and a child joins only if its creator pid belongs to a tree
+instance seen no later than the child and alive at the child's first
+sample or the one before. The review of 2026-12-08 showed two faults it
+leaves (a replacement with the same pid, name and creator between two
+samples is merged; a child first seen after its creator's pid was reused
+is adopted), reproduced both, and the rule now uses creation times
+instead (see "Method"); the raw files of these runs are deleted, so
+they cannot be re-analysed. The pilot's trees were analysed with the
+first rule.
+
+`etw.rs` got an instance rule on 2026-12-08 before the traces below were
+analysed, and the review of the same day found three faults in it: an
+instance kept receiving events after its `P-End`; `--root-pid` selected
+every instance with the numeric pid, not only the one the sampler
+started; and a start-rundown process could link to a rundown parent
+created after it. Each was reproduced on a synthetic dump and fixed:
+events after a `P-End` are counted as unattributed (the tool lists them),
+`--root-start PID SAMPLER_PID` selects the one `P-Start` of that pid
+whose creator is the sampler and refuses zero or several matches, and
+rundown ancestry is left unresolved, since the dump gives no creation
+times for rundown processes (a tree may still start at a rundown
+process by name). The tool's 20 tests pass, 9 of them for the trace
+part; five mutants of the trace part each fail one.
+
+The third review of 2026-12-08 found four more faults in `etw.rs`, each
+reproduced by a test that failed first: `--root-name` also selected a
+placeholder instance holding events after a process's end; the tree's
+count covered every selected process while its rate used the root's
+lifetime alone (a child outliving the root was charged to it); a
+counted event whose header lacked a column the code reads was counted
+as zero (two `CSwitch` records with a renamed column gave 0 switches);
+and malformed rows were dropped silently. Now names select only real
+instances; the tree's rates are per second of the span from the root's
+start to the last end of any process in the tree (to the trace's end if
+one end is not in the trace), and the report names that span; a missing
+required column refuses the dump, naming the event and the column;
+malformed rows are counted in the output; and a line says whether the
+root's `P-Start` and `P-End` are both in the trace, the condition for a
+whole-workload trace. With the counter-side fixes the tool has 29 tests;
+seven mutants, one per review fault (three counter-side, four here),
+each fail exactly the test for that fault. The changed
+parsing is tested on synthetic dumps only; the real dumps were deleted.
+After the owner's review of 2026-12-08 (finding 4) the report also
+prints the tree's scheduled CPU time from context switches: each
+thread's time from its switch-in to its next switch-out, charged to the
+process instance it was switched in for, idle threads excluded, a thread
+still running at the last event counted up to it, and the switch-outs
+without a switch-in (time before the trace, not counted) and the
+dropped double switch-ins reported. Each price is then also given as a
+share of that time. It needs the `New TID` and `Old TID` columns of the
+CSwitch layout, named as in the synthetic dumps; whether a real dump
+names them the same was not checked, since none is kept. Without them it
+prints "unavailable", so the first real trace shows it. One more test
+(30 in all), which failed on its assertion before the code existed; two
+mutants (idle threads counted, threads still running dropped) each fail
+only that test. Untested on a real dump.
+
+## Traced builds, 2026-12-08
+
+The same build twice more, with the orchestration session's go, the
+owner running `trace-admin.ps1` elevated and the sampler starting cargo
+2–3 s after the trace's GPU session appeared. The owner's Discord reader
+(`singularity-desktop.exe`) was open: it started at 06:49:13 and ran
+through both builds (06:59–07:05; an earlier version of this section and
+of the aggregates said it was closed). It does not touch the tree
+figures, but every machine-wide figure includes it, and so does the
+provisional system-call sum below; its share cannot be given, since the
+aggregates name only the build tree and the traces are deleted.
+Alongside ran 12 `claude` and 4 `codex` processes (439–450 in all), no
+other `cargo` or `rustc`; free memory 10.3–10.7 GB before each build,
+about 3.5 GB less than before the untraced builds.
+[Aggregates](results/2026-12-08-build-traces.txt).
+
+**Trace quality: unknown.** An earlier version of the aggregates said
+"0 lost events reported by the script". That was stated without a
+source: `trace-admin.ps1` reports no losses, no `xperf -a tracestats`
+was run on these two traces, and they are deleted, so their lost events
+and buffers are unknown. xperf could not decode 188,827 and 162,897
+events (one classic class); events it cannot decode are not lost events.
+
+| Run | Trace | Stop | Build traced | cargo's time |
+| --- | --- | --- | --- | --- |
+| B1 | `build-1`, 180 s, no system calls, 1,874 MB | time | whole build: cargo's `P-Start` at 4.1 s, `P-End` at 102.3 s | 1 m 38 s |
+| B2 | `build-sys-1`, 60 s, with system calls, 2,427 MB | time | first 57.4 s of 93.9 s (61 %): `P-Start` at 3.5 s, no `P-End` | 1 m 33 s |
+
+The first B1 attempt stopped before cargo started, on a failed `logman`
+poll (the sampler then polled `logman`; since the review it waits for a
+ready file instead); its CSV was deleted and nothing was built. Each
+sampler run also met one such failure later and retried it.
+
+**Which processes were counted.** Both traces were analysed with
+`--root-pid`, which selected every instance holding the workload's pid,
+not only the one the sampler started, and `etw.rs` then still gave a
+process's later events to it after its `P-End` (see "A correction found
+in these runs"). Whether either fault touched these two traces cannot be
+checked, since they are deleted. The trees found held only build images,
+which makes an unrelated root unlikely but does not exclude it.
+
+**The whole build, from B1** (152 packages, 98.1 s). The per-second
+rates in the aggregates are over the whole dump span, 182.53 s,
+including the time before and after the build and the rundowns; over the
+build's own 98.15 s, B1's 4,307,734 file events are about 43,900 per
+second, not 23,600.
+
+| Per build | Count | Per package |
+| --- | --- | --- |
+| Processes | 536 (188 `rustc`, 258 `cl`, 40 `link`, 12 `lib`, 16 `git`, 18 build scripts, `cargo`, 2 `rustup`, 1 `conhost`) | 3.5 |
+| File events (every `FileIo` event but `OpEnd`) | 4,307,734 (Create 1,414,950; Cleanup 859,051; Close 850,135; DirEnum 737,300; QueryInfo 216,045; Write 113,155; Read 100,751; FSCTL 6,550; 9,797 of other kinds not kept in the aggregates) | 28,340 |
+| Disk I/Os | 12,401 | 82 |
+| Virtual-memory operations | 982,159 | 6,462 |
+| Context switches in (from another process) | 2,659,890 (1,415,566) | 17,499 (9,313) |
+| DxgKrnl queue / present / CPU-side signal / profiler events | 0 / 0 / 2,026 / 80,991 | — |
+
+The counters of the same run saw 339 processes and 594.3 s of tree CPU
+(5.95 cores), so they miss about a third of the processes. That CPU time
+is used below as the build's CPU time, but it is not validated: missed
+processes push it down, and the counter tree rule of the time could also
+push it up. Free memory fell to 8,285 MB at its lowest.
+
+**System calls, from B2.** In the traced 57.4 s the build's tree made
+12,943,112 system calls (12,939,602 into `ntoskrnl.exe`, 3,510 into
+`win32k.sys`), 54 % of the machine's 24.1 million in the trace; over the
+build's covered 57.4 s that is about 225,500 per second (the aggregates'
+208,784 is over the 61.99 s dump span). The same window holds 534
+processes and 4,276,500 file events, 99 % of B1's whole-build count; that
+compares B2's part with B1's whole and says nothing certain about what
+B2's own tail did. After the trace, the machine made 124,549 system calls
+per second (B2's counters), about the desktop level of 2026-12-07.
+
+**12.94 million is the attributed count; 17.46 million is a provisional
+sum**, not an upper bound: it adds every machine-wide call the counters
+saw in the last 36.3 s to the traced part, but the counter interval was
+split at 57.6 s, not at the kernel trace's exact end, on no shared clock,
+so calls in the seam may be missing, and the sum's validity also rests on
+the attribution and trace completeness above. A defensible ceiling needs
+the trace's end and the workload's exit on one clock and the counters'
+raw values at or before the one and at or after the other.
+
+**Priced, as an illustration only.** Which Windows events a Tembrafo
+build would turn into service round trips is not established (see "What
+would become a cross-application call"), so the rows below are kept
+apart and show how the answer moves with the mapping. Two different
+comparisons answer two different questions (corrected 2026-12-08 after
+the third review; an earlier version gave only the first and called it
+the cost of walls):
+
+- **What the mitigations cost**: the same crossings, kept, with policy A
+  and the TSA microcode (189.1 ns per system call, 984.5 ns per round
+  trip) against no mitigation (20.5 / 160.5 ns). This prices the
+  mitigations, not the walls.
+- **What the wall-less path would save**: each crossing it replaces
+  becomes a call in the same space, about 1.1 ns (the bare-metal direct
+  call, 1.14 ns; [boundary probe](../boundary-probe/README.md)), against
+  the walled crossing with the mitigations a hostile domain needs on this
+  machine (189.1 / 984.5 ns). This is the comparison behind the
+  [two application paths](../../research/isolation/application.md#option-d-two-application-paths).
+
+Which crossings each design keeps or replaces:
+
+| Design | System calls | Requests to a service (here: file events) |
+| --- | --- | --- |
+| Walled app, policy A + TSA | kept, 189.1 ns | kept, round trip 984.5 ns |
+| Walled app, unmitigated (not safe for a hostile domain; reference only) | kept, 20.5 ns | kept, 160.5 ns |
+| Wall-less app, kernel still walled | kept, 189.1 ns | replaced by a call, 1.1 ns, if the service is in the same space |
+| Wall-less app in the kernel's space (an [open question](../../research/isolation/application.md#open-questions-for-the-next-steps)) | replaced by a call, 1.1 ns | replaced by a call, 1.1 ns |
+
+Both as a share of the build's counter CPU time, 594.3 s (not validated,
+above):
+
+| Row (B1/B2 counts) | Mitigation cost (189.1 − 20.5 / 984.5 − 160.5 ns) | Wall-less saving (189.1 − 1.1 / 984.5 − 1.1 ns) |
+| --- | --- | --- |
+| System calls: 12.94 M attributed – 17.46 M provisional | 2.18–2.94 s, 0.37–0.50 % | 2.43–3.28 s, 0.41–0.55 % |
+| File events as one round trip each: all 4,307,734 rows | 3.55 s, 0.60 % | 4.24 s, 0.71 % |
+| … without `Close`: 3,457,599 | 2.85 s, 0.48 % | 3.40 s, 0.57 % |
+| … without `Cleanup` and `Close`: 2,598,548 | 2.14 s, 0.36 % | 2.56 s, 0.43 % |
+
+The rows overlap: a Windows file operation is itself a system call, and
+the probe's 984.5 ns round trip already includes entering and leaving the
+kernel. Where both rows apply, two accounting rules bound the sum
+(added after the owner's review of 2026-12-08, which found the earlier
+sums assumed only the first):
+
+- **Additive**: every file round trip is a crossing in addition to every
+  counted system call (calls × system-call price + file events ×
+  round-trip price).
+- **Replacement**: each file round trip replaces one of the counted
+  system calls, so only calls − file events remain priced as system
+  calls. This is also only a model: a Windows close produces both a
+  `Cleanup` and a `Close` event from one call, so the rows with them
+  overstate the calls replaced.
+
+With the kernel still walled only the file rows count and the rules do
+not differ. Sums for the wall-less app in the kernel's space, same inputs
+(B2's calls, B1's file events and CPU time; two runs, see below):
+
+| System calls | File events | Saving, additive | Saving, replacement | Mitigation cost, additive | Mitigation cost, replacement |
+| --- | --- | --- | --- | --- | --- |
+| 12.94 M attributed | all 4,307,734 | 1.12 % | 0.99 % | 0.96 % | 0.84 % |
+| 12.94 M attributed | without `Close` | 0.98 % | 0.87 % | 0.85 % | 0.75 % |
+| 12.94 M attributed | without `Cleanup` and `Close` | 0.84 % | 0.76 % | 0.73 % | 0.65 % |
+| 17.46 M provisional | all 4,307,734 | 1.27 % | 1.13 % | 1.09 % | 0.97 % |
+| 17.46 M provisional | without `Close` | 1.12 % | 1.02 % | 0.97 % | 0.88 % |
+| 17.46 M provisional | without `Cleanup` and `Close` | 0.98 % | 0.90 % | 0.86 % | 0.78 % |
+
+**Wall-less saving:** with the kernel still walled, 0.43–0.71 %, below
+the 1 % yardstick. In the kernel's space, 0.84–1.27 % additive and
+0.76–1.13 % with replacement: under both rules the scenarios fall on
+either side of the yardstick, and the rule alone moves the attributed
+all-rows example from 1.12 % to 0.99 %, across it. **Mitigation cost**:
+0.73–1.09 % additive, 0.65–0.97 % with replacement. These are scenarios
+from two builds, B1 for file events and CPU time and the first 57.4 s of
+B2 for system calls (17.46 M adds the machine's calls in B2's remaining
+36.3 s, background included), not a measured range of one build. The
+earlier headline "at most about 1.1 %" is withdrawn as
+a bound; the review of 2026-12-08 reproduced its arithmetic, but it is a
+calculation under unverified mappings, not a measured ceiling. The
+range 0.73–1.09 % given before as the price of walls was the cost of the
+mitigations, not the saving of the wall-less path.
+
+- **The GPU:** the build's tree logged no DxgKrnl queue or present
+  events, but 2,026 CPU-side signals and 80,991 profiler entries, not yet
+  explained; the GPU events are uncalibrated provider counts (see the
+  planned calibration).
+- **Tracing's own cost** is not separable: untraced builds took 89–94 s
+  (cargo), the traced ones 93–98 s, one run each, with less free memory.
+
+**What this does not show.** Rates on Windows only approximate a build on
+Tembrafo, where a file service could batch or cache what Windows does
+per call; the share is of CPU time, not of wall time; and one build of
+one project is one workload.
+
+## Test trace of the rewritten script, 2026-12-08
+
+The admin script as rewritten after the second review, run by the owner
+in an elevated shell at 13:41 with the orchestration session's go:
+`-CheckOnly`, then 30 s without system calls (`-Tag test-2`), no sampler
+and no workload. Its printed lines (read from the owner's screenshot by
+the orchestration session): for both sessions "start returned 0" with
+`logman` showing this run's part file, "all sessions confirmed", the
+ready file, "bound reached: time" after 30.3 s, both sessions "stopped;
+logman no longer lists it", "every attempted session is accounted for",
+and the merged file, 151 MB. Afterwards only the merged file was left.
+`xperf -a tracestats` reports 0 lost events and 0 lost buffers.
+
+So **A8 holds** for both sessions: elevated, `logman` prints one `Output
+Location` field whose path is the part file xperf was given, and the
+ownership check confirmed both. The real start, the stop of each session
+after its re-check, the merge and the ready file have now run once.
+Untested at that point: a start that collides with a running kernel
+logger (A2), the size stop, recovery from an interruption, and a real
+Ctrl+C; see [Elevated tests ended
+2026-12-08](#elevated-tests-ended-2026-12-08) for what was tested later.
+
+As a tool check, `crossings etw --machine` read the 329 MB dump; its
+whole-machine totals are in the
+[aggregates](results/2026-12-08-test-trace-2.txt) (8,407 context
+switches, 2,128 file requests, 1,601 cleanups and closes and 413
+`QueuePacket` events per second). They describe the machine as it was,
+not a workload, and are not compared with test-1. The trace and its dump
+were deleted.
+
+**test-3, after the third review** (14:28, 30 s, no system calls; the
+owner, elevated): the fixed script printed exactly the predicted lines,
+merged 129 MB, 0 lost events and buffers, and left only the merged file
+(no part, ready or lock file). Its dump was the first real one read by
+the parser as fixed: no required column missing; the 212 rows counted
+as malformed were checked by kind before deletion (199 xperf messages
+inside the dump, 11 continuation lines of text fields with a line break,
+2 disk writes by process "Unknown (-1)"), none of them a counted file,
+GPU or switch event ([aggregates](results/2026-12-08-test-trace-3.txt)).
+
+**test-4, the run lock** (14:34, 60 s): while it traced, the owner
+started the same command with the same tag in a second elevated window;
+it printed "REFUSED: another trace-admin run holds …\trace-admin.lock;
+wait for it to end. Nothing was checked or started." The first run went
+on unaffected: both sessions stopped, merged 364 MB, stop reason time,
+0 lost events and buffers, only the merged file left. It was deleted
+without analysis.
+
+**test-5, a session that ends early** (18:51, 60 s): while it traced, the
+owner checked in a second elevated window that crossings-gpu wrote
+test-5.gpu.etl and stopped it by hand. After 60.5 s the script stopped
+the kernel logger, warned that crossings-gpu "ended early, so its part
+file does not cover the whole capture", printed that every attempted
+session was accounted for, and ended with "NOT MERGED: the capture failed:
+crossings-gpu ended before the stop; the capture is incomplete", keeping
+both part files. tracestats on the kept parts: the GPU part covers 12.8 s
+(ends 18:51:45.9), the kernel part 63.2 s; 0 lost events and buffers in
+each. Both were deleted without analysis.
+
+**test-6, the size bound** (20:14, -Seconds 120 -MaxFileMB 50): not as
+predicted. The script stopped after 6.0 s with "bound reached: size
+(…test-6.kernel.etl)" (predicted 15–20 s from the mean rate of test-5's
+kernel part, 3.3 MB/s), and the kernel logger had already ended by
+itself: "WARNING: NT Kernel Logger: confirmed earlier, but no longer
+running before the stop", then "NOT MERGED: the capture failed: NT Kernel
+Logger ended before the stop", parts kept, last line "trace-admin ended:
+exit 4 (not merged)". `logman query -ets` afterwards listed neither
+session. The kept kernel part was exactly 50.00 MB (52,428,800 B); xperf
+reported 54 lost buffers in it and exited with 112 (disk full). The GPU
+part (26 MB) had none. So, in sequential mode, ETW ends the kernel
+session when its file reaches `-MaxFile`, and here the file passed from
+below 95 % of the cap (47.5 MB) to the cap between two of the script's
+once-a-second checks; the first seconds, with the start-up rundown, grow
+faster than the mean. The script reported this correctly as an
+incomplete capture. Not yet shown: a run that stops on size before the
+cap and then merges. A 5 % margin is 2.5 MB at this cap; at the planned
+7,168 MB it is 358 MB, still less than the kernel session's 512 MB of
+buffers (`-MaxBuffers 512`, 1 MB each). Both parts were deleted. Changed
+after test-6 (orchestration session's decision): the bound is the cap
+minus max(5 %, 768 MB), checked every 250 ms, a cap below 1,024 MB is
+refused, and the build traces size the cap so the time bound comes
+first.
+
+**test-7, a size stop that merges: prediction written before the run**
+(2026-12-08, after the size-bound change above). Command:
+`trace-admin.ps1 -Tag test-7 -Seconds 300 -Syscalls` with the default
+`-MaxFileMB 2048`, so the size bound is 1,280 MB (1,342,177,280 B). Rate
+from `idle-sys-1` (632 MB in 31.6 s, both parts, busy desktop): about
+18 MB/s for the kernel part, plus the faster start-up rundown seen in
+test-6. Predicted: "bound reached: size (…test-7.kernel.etl)" after
+about 70 s (40–120 s if the desktop is quieter or busier; never the
+300 s time bound); both sessions stopped while still running (no "ended
+early"); kernel part at most 2,048 MB and most likely 1.3–1.5 GB once
+the buffers are written; GPU part 100–300 MB; merged; last line
+"trace-admin ended: exit 0 (merged)"; 0 lost buffers and events in the
+merged file. Would refute the margin: "ended early" for the kernel
+session, a kernel part at exactly 2,048 MB, or lost buffers.
+
+**test-7, result** (20:25:48–20:28:44): the size stop merged. "bound
+reached: size (…test-7.kernel.etl)" after 175.9 s, outside the predicted
+40–120 s: the kernel part grew at about 7.3 MB/s (1,280 MB in 176 s), not
+18, on a quieter desktop than `idle-sys-1`'s, so the rate prediction was
+wrong. As predicted: both sessions "stopped; logman no longer lists it",
+no "ended early", "wrote …test-7.etl (1 647 MB); stop reason: size", last
+line "trace-admin ended: exit 0 (merged)"; tracestats on the merged file:
+0 lost buffers, 0 lost events, 20:25:47.6–20:28:47.0. The part sizes are
+not known (the merge deletes them); the merged 1,647 MB is within the
+predicted 1.4–1.8 GB. `logman query -ets` afterwards listed neither
+session, and no longer listed the GUID session ECCB175F-… seen after
+test-6. The merged file was deleted without analysis.
+
+**test-8, Ctrl+C during tracing** (20:31, -Seconds 120): predicted
+beforehand from a non-elevated check (a [powershell] runspace stopped
+with `.Stop()` during `Start-Sleep` ran neither `catch` block but both
+`finally` blocks to the end, with Write-Host, Write-Warning, native
+commands, `logman` and `Remove-Item` working there). The owner pressed
+Ctrl+C about 10 s after "tracing from 20:31:17.840". As predicted: no
+"stopping at" line, both sessions "stopped; logman no longer lists it",
+the accounted-for line, no merge and no NOT MERGED line, both part files
+kept (kernel 58 MB, GPU 35 MB, each 0 lost buffers and events, ending
+20:31:30–31), last line "trace-admin ended: without an outcome
+(interrupted, for example by Ctrl+C)". `logman query -ets` afterwards:
+neither session. Not predicted, and a defect: `$LASTEXITCODE` was 0, so
+an interrupted run that merged nothing reads as a success to anything
+that checks only the exit code. The parts were deleted. Changed after
+test-8 (orchestration session's go): with no recorded outcome the main
+part's `finally` block writes "trace-admin ended: exit 5 (interrupted,
+for example by Ctrl+C)" and ends the process with
+`[Environment]::Exit(5)`; since that ends the whole process, a start
+other than `pwsh -File` is refused (check 1).
+
+**test-9, Ctrl+C again on the changed script** (22:11, -Seconds 120):
+predicted as test-8 except for the last line and the exit code. The
+owner pressed Ctrl+C about 13 s after "tracing from 22:11:49.202". As
+predicted: no "stopping at" line, both sessions "stopped; logman no
+longer lists it", the accounted-for line, no merge and no NOT MERGED
+line, both part files kept (kernel 65 MB, GPU 39 MB, each 0 lost buffers
+and events, ending 22:12:02-03), last line "trace-admin ended: exit 5
+(interrupted, for example by Ctrl+C)", `$LASTEXITCODE` 5, and the window
+stayed open. `logman query -ets` afterwards: neither session (it listed
+a session `UQI_local_trace` not seen before; not ours, which have fixed
+names, and left alone). The parts were deleted.
+
+**An empty run, cause unknown** (during test-4, about 14:34): in the
+second elevated window, the owner's first `trace-admin.ps1 -Tag test-4
+-Seconds 60` returned to the prompt with no output at all; the second,
+the same command, printed the lock refusal. The owner did not press
+Ctrl+C. The script had no path that ends without printing a line: a
+refusal wrote "REFUSED: …" to stderr and exited 3, an unexpected error
+printed PowerShell's error. Without administrator rights it did not
+reproduce: 40 runs in pairs at offsets from 0 to 3 s, with the same tag,
+each printed its REFUSED line and exited 3; a second process opening the
+lock file while another created and deleted it 24,851 times got only
+sharing violations (IOException 0x80070020, which the script catches),
+never access denied. The cause stays open. Since then every run ends with
+a last stdout line `trace-admin ended: exit N (outcome)`, written in a
+finally block around the whole main part: refused, checks only, merged,
+not merged, error (an unexpected error's message goes to stderr first,
+exit 1), or "without an outcome" after an interruption (since test-8
+"exit 5 (interrupted, …)", above). Only a killed
+process or a closed window ends without it. A run that again prints
+nothing is then one that never reached the script. The interruption path
+was tested with a real Ctrl+C in test-8 and test-9, above, and by test 41
+of `trace-admin.tests.ps1` without administrator rights.
+
+### Elevated tests ended 2026-12-08
+
+The owner ended the elevated test
+sequence after test-9: the script serves a handful of traced runs, and
+the two remaining cases are rare on this machine and already have printed
+manual steps. Tested elevated: the start, ownership check, stop and merge
+(test-2, test-3), the lock against a second run (test-4), a session that
+ends early (test-5), the size stop (test-6 found the margin too small,
+test-7 merged after the fix) and Ctrl+C (test-8, test-9). Not tested:
+
+- **A closed window mid-run.** The sessions are expected to keep running
+  and the script prints no last line. In an elevated shell, run
+  `logman query "NT Kernel Logger" -ets` and `logman query crossings-gpu
+  -ets`; only for a session whose `Output Location` is exactly this run's
+  part file, stop it right after that check with `xperf -stop` (kernel
+  logger) or `xperf -stop crossings-gpu`, then delete the part files and
+  the ready file. Check 5 of a later run names such leftovers in the same
+  way and gives the stop command only for this script's part files.
+- **A start that collides with a kernel logger already running (A2).**
+  Check 5 refuses while a session named `NT Kernel Logger` runs, so this
+  needs one started between check 5 and the script's own start. Nothing
+  on this machine starts one; if a run's kernel start fails, the script
+  attempts no stop of a session it has not confirmed as its own.
+
+## Planned runs (proposed)
+
+None of these has run, and each needs the orchestration session's go;
+the traced ones also need the owner at an elevated shell.
+
+- **The build traces again** (to put to the owner; plan corrected after
+  the third review of 2026-12-08, which found the earlier one, system
+  calls "in windows that overlap", impossible: Windows has one kernel
+  logger, so a second capture refuses while the first runs, and a window
+  started later misses the root's `P-Start`, which `--root-start` needs).
+  Discord reader closed. Two builds, each traced by **one continuous
+  capture** from before cargo starts to after it ends: B1 as before
+  (no system calls, `-Seconds 180 -MaxFileMB 4096`: B1's merged trace
+  was 1,874 MB, above the 1,280 MB size bound of the 2,048 MB default),
+  and one with system calls, `-Seconds 150 -MaxFileMB 8192 -Syscalls`
+  (about 6 GB expected for the kernel part from B2's rate, below the
+  7,424 MB size bound, so the time bound comes first; `-Syscalls` is off
+  by default, and without it the capture succeeds with no system-call
+  entries, as the owner's review of 2026-12-08 found the earlier
+  argument list would have). Each run's record keeps four things apart:
+  - **Coverage**: a whole-build trace only if the dump holds both the
+    root's `P-Start` and its `P-End` and the stop reason is time;
+    otherwise a partial sample with its covered span.
+  - **Losses**: `xperf -a tracestats` lost events and lost buffers,
+    written down as numbers. A positive or unreadable count flags the
+    run, and its totals are not used for the 1 % comparison without that
+    flag beside them.
+  - **System calls present** (the second build): the aggregate's tree
+    row "system calls" holds a count, not "not traced"; otherwise the
+    run does not count as the system-call build.
+  - **CPU time, two ways**: the sampler's tree CPU time and the tree's
+    scheduled CPU time from the trace's context switches (`crossings
+    etw` prints it, and each price as a share of it), both saved with
+    the percentages computed from each, so the denominator's effect on
+    the 1 % comparison shows (owner's review of 2026-12-08: B1's sampler
+    saw 339 of the trace's 536 processes).
+  The two builds are separate runs: their figures are compared as two
+  samples of the same build, not combined as parts of one. Analysis with
+  `--root-start`. This replaces the provisional system-call sum and the
+  unknown losses above.
+- **An idle baseline** (the research question asks for one; the
+  2026-12-07 traces were active desktop use and do not close it): a
+  quiet machine, no lane building or measuring, the owner away from it,
+  the Discord reader and other applications closed. One 120 s trace
+  without system calls and one 60 s with them, plus 60 s of counters;
+  the conditions recorded (process count, what still runs, free memory).
+  Until it runs, the desktop figures stand as desktop load, not idle.
+- **File-event calibration** (a single-file `rustc` program): open,
+  duplicate a handle, read, write and close a scratch file a known number
+  of times under a short trace, and compare the `FileIo` event kinds per
+  known call, so the request-event list rests on a measurement.
+- **GPU calibration** (design accepted in outline on 2026-12-08, not
+  built): a windowed variant of the [Vulkan dispatch
+  probe](../vulkan-dispatch/README.md) that runs a fixed number of
+  frames, each with a known number of `vkQueueSubmit` calls, one
+  `vkQueuePresentKHR` and a known number of fence and semaphore
+  operations, under a short trace. Its counts per known call calibrate
+  the DxgKrnl queue, present and signal rows and the frame metric before
+  Meridian. It is a CMake/C++ build, not one of this lane's small `rustc`
+  builds, so it needs the orchestration session's go, and it opens a
+  window on the desktop, so it needs the owner at the machine.
+- **Meridian:** the owner starts it as usual. After it has loaded, in a
+  steady scene: 60 s of counters, one 30 s trace without system calls and
+  one with them. Frames are counted from the process's presents once the
+  calibration has validated that. Per frame: system calls in total and,
+  once implemented (the report now sums per process), on the render
+  thread; DxgKrnl events by kind. One session first; a second for spread
+  only if the first shows it is needed. It stands without a draw-call
+  count from the engine; if one becomes available, it is compared.
+- **Build:** `cargo build --release --offline` of discord-wrapper's root
+  crate (152 packages in its graph, bundled SQLite compiled from C; the
+  build script runs `git rev-parse` and `git status` read-only), in
+  `<lanes folder>\dw-kernel-build` (the folder that holds the lanes' checkouts), a detached worktree at `73554a4`
+  that the orchestration session prepared for this. Not `--workspace`:
+  the desktop crate needs a UI bundle that is not there. Each repeat
+  starts from an empty `CARGO_TARGET_DIR` in the session scratchpad,
+  deleted afterwards; no source in that folder is read or changed. Done:
+  three counter-only runs (2026-12-07) and two traced runs (2026-12-08),
+  above.
+
+## Limits
+
+- Windows rates only approximate what the applications would do on
+  Tembrafo's interface, and Windows here runs under Hyper-V.
+- Which Windows event becomes a cross-application call is not
+  established; every priced figure here is an illustration under a
+  stated mapping, not a measured cost.
+- The counter level misses processes shorter than its interval and the
+  last interval of each process; whole-machine rows include the sampler
+  and every other session's work. Files written before 2026-12-08 have no
+  creation times, so their trees used the rule the review found faulty.
+- I/O operation counts include network and device I/O, not only files.
+- The DxgKrnl rows count provider events by name and are not yet
+  calibrated against known GPU work; events logged at interrupt time
+  under the idle process belong to no tree.
+- The desktop-load and test traces were analysed before `etw.rs` had any
+  instance rule: events of a pid reused during those traces are listed
+  under the name the trace first recorded for that pid, so their per-name
+  rows may be slightly mixed; whole-machine rows are not affected. Their
+  raw files are deleted, so they cannot be redone. The build traces'
+  losses are unknown, and their machine-wide rows include the owner's
+  Discord reader (above).
+- Tracing's own cost has not been separated from run-to-run variation.
