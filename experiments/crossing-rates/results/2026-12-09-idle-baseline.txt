@@ -1,0 +1,99 @@
+# Idle baseline idle-2, 2026-12-09 09:42:59.154-09:44:59.350 (local), 120.2 s, no system calls. Run by the owner in an elevated shell (-CheckOnly first, passed), with the orchestration session's "host quiet" (no lane building or measuring; Discord reader closed). xperf 10.0.26100.9457, 0 lost events and 0 lost buffers (xperf -a tracestats).
+# Machine just before (09:32): 383 processes, 13.9 GB physical memory free (14.2 GB at the check); no cargo, rustc, reader or workload; 2 idle codex processes, 13 claude, Chrome, the Discord app, ChatGPT and the Everything indexer open; the owner left mouse and keyboard alone for the two minutes. Bound reached: time; merged 178 MB (predicted 250-600 MB: the machine was quieter than the ordinary-use trace the range came from).
+# Aggregates from crossings.exe etw --machine; xperf's dump step returned 262403 with "invalid data events" (as on every earlier trace). The .etl and its dump were deleted after this summary.
+
+trace: 123.75 s from first to last event (the machine-rate denominator), 2206738 events, 92638 not decoded by xperf
+malformed event rows: 245
+whole machine: 387 rundown processes with an unresolved creator; 1173 counted events after their process ended; 5 counted events without a process
+
+events                                           tree    tree /s  whole machine machine /s
+context switches in (observation)                   -          -         631842       5106
+  of them from another process                      -          -         237598       1920
+scheduled CPU time from context switches (each thread's switch-in to its switch-out): tree -; whole machine, idle excluded, 41.72 s
+  switch-outs without a switch-in in the trace (ran from before it; time before the first event not counted): 2; second switch-ins without a switch-out (earlier interval dropped): 0; threads on a CPU at the last event (counted up to it): 1
+system calls                               not traced
+file requests (unvalidated list)                    -          -         116893        945
+  Create                                            -          -          38064        308
+  QueryInfo                                         -          -          37886        306
+  Read                                              -          -          15570        126
+  FSCTL                                             -          -          12465        101
+  Write                                             -          -           7291         59
+  DirEnum                                           -          -           4292         35
+  SetInfo                                           -          -            842          7
+  Flush                                             -          -            212          2
+  DirNotify                                         -          -            121          1
+  Delete                                            -          -             92          1
+  Rename                                            -          -             58          0
+disk I/O                                            -          -           3393         27
+virtual memory                                      -          -          98449        796
+processes and threads started                       -          -           1106          9
+DxgKrnl QueuePacket start events                    -          -           4802         39
+DxgKrnl Present events                              -          -             11          0
+DxgKrnl CPU signal events                           -          -           1465         12
+DxgKrnl profiler entries (nested)                   -          -          93655        757
+file handle cleanup and close                       -          -          58758        475
+  Close                                             -          -          29449        238
+  Cleanup                                           -          -          29309        237
+file name and rundown records                       -          -              0          0
+file events, unclassified                           -          -           1915         15
+  QuerySecurity                                     -          -           1017          8
+  QueryEA                                           -          -            875          7
+  SetSecurity                                       -          -             22          0
+  SetEA                                             -          -              1          0
+
+illustrative prices (whole machine; each event priced as one crossing at the boundary probe's bare-metal means; not a model of a service):
+  system call entries                      not traced: price unavailable
+  file requests (unvalidated list)         116893 (945/s) x round trip: policy A + TSA 984.5 ns: 0.093 % of a core | old microcode 586.5 ns: 0.055 % of a core | unprotected 160.5 ns: 0.015 % of a core
+  file cleanup and close                   58758 (475/s) x round trip: policy A + TSA 984.5 ns: 0.047 % of a core | old microcode 586.5 ns: 0.028 % of a core | unprotected 160.5 ns: 0.008 % of a core
+  DxgKrnl queue, present, signal events    6278 (51/s) x round trip: policy A + TSA 984.5 ns: 0.005 % of a core | old microcode 586.5 ns: 0.003 % of a core | unprotected 160.5 ns: 0.001 % of a core
+per Present event (11 events, 0.1/s; not yet validated as frames): (not traced) system calls, 436.5 QueuePacket events, 10626.6 file requests
+
+# idle-sys-2, 2026-12-09 09:49:32.385-09:50:32.532 (local), 60.1 s, with system calls (-MaxFileMB 4096), same conditions (391 processes, 14.5 GB free at the check; owner hands off). 0 lost events and 0 lost buffers (xperf -a tracestats). Bound reached: time; merged 204 MB.
+# Predicted (written before the run): 0.3-1.3 GB and 30,000-150,000 system calls/s. Measured 204 MB and 29,222/s: both just below the predicted ranges, on the quiet side; neither refutation condition ("not traced", above 187,256/s) was met.
+
+trace: 62.90 s from first to last event (the machine-rate denominator), 4973088 events, 87933 not decoded by xperf
+malformed event rows: 156
+whole machine: 384 rundown processes with an unresolved creator; 776 counted events after their process ended; 1 counted events without a process
+
+events                                           tree    tree /s  whole machine machine /s
+context switches in (observation)                   -          -         324468       5159
+  of them from another process                      -          -         116931       1859
+scheduled CPU time from context switches (each thread's switch-in to its switch-out): tree -; whole machine, idle excluded, 27.33 s
+  switch-outs without a switch-in in the trace (ran from before it; time before the first event not counted): 1; second switch-ins without a switch-out (earlier interval dropped): 0; threads on a CPU at the last event (counted up to it): 1
+system calls                                        -          -        1837962      29222
+file requests (unvalidated list)                    -          -          41351        657
+  QueryInfo                                         -          -          15506        247
+  Create                                            -          -          14750        235
+  FSCTL                                             -          -           5858         93
+  DirEnum                                           -          -           2015         32
+  Write                                             -          -           1906         30
+  Read                                              -          -            764         12
+  SetInfo                                           -          -            329          5
+  Flush                                             -          -             72          1
+  DirNotify                                         -          -             66          1
+  Delete                                            -          -             46          1
+  Rename                                            -          -             39          1
+disk I/O                                            -          -            999         16
+virtual memory                                      -          -          49248        783
+processes and threads started                       -          -            608         10
+DxgKrnl QueuePacket start events                    -          -           3075         49
+DxgKrnl Present events                              -          -             26          0
+DxgKrnl CPU signal events                           -          -            935         15
+DxgKrnl profiler entries (nested)                   -          -          50917        810
+file handle cleanup and close                       -          -          26077        415
+  Close                                             -          -          13123        209
+  Cleanup                                           -          -          12954        206
+file name and rundown records                       -          -              0          0
+file events, unclassified                           -          -            763         12
+  QueryEA                                           -          -            526          8
+  QuerySecurity                                     -          -            225          4
+  SetSecurity                                       -          -             12          0
+  system calls into ntoskrnl.exe                    -          -        1776135      28239
+  system calls into win32k.sys                      -          -          61827        983
+
+illustrative prices (whole machine; each event priced as one crossing at the boundary probe's bare-metal means; not a model of a service):
+  system call entries                      1837962 (29222/s) x system call: policy A + TSA 189.1 ns: 0.553 % of a core | old microcode 44.0 ns: 0.129 % of a core | unprotected 20.5 ns: 0.060 % of a core
+  file requests (unvalidated list)         41351 (657/s) x round trip: policy A + TSA 984.5 ns: 0.065 % of a core | old microcode 586.5 ns: 0.039 % of a core | unprotected 160.5 ns: 0.011 % of a core
+  file cleanup and close                   26077 (415/s) x round trip: policy A + TSA 984.5 ns: 0.041 % of a core | old microcode 586.5 ns: 0.024 % of a core | unprotected 160.5 ns: 0.007 % of a core
+  DxgKrnl queue, present, signal events    4036 (64/s) x round trip: policy A + TSA 984.5 ns: 0.006 % of a core | old microcode 586.5 ns: 0.004 % of a core | unprotected 160.5 ns: 0.001 % of a core
+per Present event (26 events, 0.4/s; not yet validated as frames): 70690.8 system calls, 118.3 QueuePacket events, 1590.4 file requests

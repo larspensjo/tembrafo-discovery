@@ -279,11 +279,18 @@ $t = "$env:TEMP\crossing-rates\idle-1"                        # this run's trace
 & $x -i "$t.etl" -a tracestats      # lost events and buffers: write both down
 $traceOk = $LASTEXITCODE -eq 0
 & $x -i "$t.etl" -o "$t.csv"
-$traceOk = $traceOk -and $LASTEXITCODE -eq 0
+# 262403: xperf's return after "invalid data events have been encountered"
+# (every trace so far; meaning not established). Accepted for the dump only,
+# and then the trace is deleted only after the completeness check below has
+# passed and is recorded: set $dumpChecked = $true by hand at that point.
+$dumpWarned = $LASTEXITCODE -eq 262403
+$dumpChecked = $false
+$traceOk = $traceOk -and $LASTEXITCODE -in 0, 262403
 & $B\crossings.exe etw "$t.csv" --machine   # or --root-start PID SAMPLER_PID, --root-name NAME
 $traceOk = $traceOk -and $LASTEXITCODE -eq 0
 # The scripts' tests, no administrator rights, nothing traced:
 pwsh -NoProfile -File trace-admin.tests.ps1; pwsh -NoProfile -File sample-counters.tests.ps1
+pwsh -NoProfile -File readme-commands.tests.ps1   # this block's guarded delete
 ```
 
 Deleting is a separate step, typed by hand only after the aggregate and
@@ -296,11 +303,25 @@ false or unset, and the files are kept. Delete this run's files only,
 never the whole folder: it can hold another tag's unprocessed trace, a
 sampler's CSV, or part files kept after a failed merge.
 
+When the dump returned 262403, the trace is deleted only after a
+completeness check has passed and is written into the run's results
+file; then type `$dumpChecked = $true` and the delete line. The check
+compares like with like: per event class used for pricing (system
+calls, file events, GPU submissions, context switches), xperf's own
+count from `tracestats` against the dump rows of that class that carry a
+timestamp; plus the number of dump lines without a timestamp, counted
+apart (xperf's own messages and continuation lines of multi-line text
+fields, not events), and the first and last timestamps against the
+trace's start and stop. A mismatch in any priced class keeps the trace.
+The analyzer's `events` and `malformed rows` are not this check: an
+event with a timestamp can also be counted as malformed, so the two
+overlap (review 2026-12-09).
+
 ```powershell
 # This run's sampler files (the CSV and, if a workload ran, its .stdout.txt and .stderr.txt):
 if ($sampleOk) { Remove-Item -LiteralPath $f, ($f -replace '\.csv$', '.stdout.txt'), ($f -replace '\.csv$', '.stderr.txt') -ErrorAction SilentlyContinue } else { "sampler or analysis failed or did not run: files kept" }
 # This trace and its dump:
-if ($traceOk) { Remove-Item -LiteralPath "$t.etl", "$t.csv" } else { "tracestats, dump or analysis failed or did not run: trace kept" }
+if ($traceOk -and (-not $dumpWarned -or $dumpChecked -eq $true)) { Remove-Item -LiteralPath "$t.etl", "$t.csv" } elseif ($traceOk) { "the dump returned 262403 and no completeness check is recorded: trace kept" } else { "tracestats, dump or analysis failed or did not run: trace kept" }
 ```
 
 `-WorkloadArgs:` must be written with the colon, or `pwsh -File` takes an
@@ -736,6 +757,11 @@ not differ. Sums for the wall-less app in the kernel's space, same inputs
 | 17.46 M provisional | without `Close` | 1.12 % | 1.02 % | 0.97 % | 0.88 % |
 | 17.46 M provisional | without `Cleanup` and `Close` | 0.98 % | 0.90 % | 0.86 % | 0.78 % |
 
+*Superseded 2026-12-09:* the 17.46 M provisional rows below are
+withdrawn and the sums are replaced by the whole-build pricing in
+[Idle baseline and whole-build traces](#idle-baseline-and-whole-build-traces-2026-12-09);
+this section is kept as recorded.
+
 **Wall-less saving:** with the kernel still walled, 0.43–0.71 %, below
 the 1 % yardstick. In the kernel's space, 0.84–1.27 % additive and
 0.76–1.13 % with replacement: under both rules the scenarios fall on
@@ -952,11 +978,145 @@ test-7 merged after the fix) and Ctrl+C (test-8, test-9). Not tested:
   on this machine starts one; if a run's kernel start fails, the script
   attempts no stop of a session it has not confirmed as its own.
 
+## Idle baseline and whole-build traces, 2026-12-09
+
+Four runs under the corrected plan, with the orchestration session's
+"host quiet" (no lane building or measuring), the owner at an elevated
+shell, the Discord reader closed; the Discord app, ChatGPT, Chrome and 13
+`claude` processes stayed open. Predictions were written before the runs
+(the session's run sheet) and are kept as written; misses are stated as
+misses. Every run: stop by time, merged, 0 lost events and 0 lost buffers
+(`xperf -a tracestats`), nothing of this script left running afterwards
+(`logman query -ets`). Aggregates: [idle](results/2026-12-09-idle-baseline.txt),
+[builds](results/2026-12-09-build-traces.txt).
+
+**xperf's dump step returned 262403 on every trace** (here and on the
+2026-12-08 test traces), after warnings that one classic event class
+(`{b3e675d7-…}`, 42 events in each build) is invalid, then "invalid data
+events have been encountered". What the code means is not established, so
+the figures are not called clean on that point. Before each build's trace
+was deleted, its dump was compared with `tracestats -detail`
+(16,416,052 events vs the analyzer's 16,415,439 + 682 malformed rows;
+57,922,007 vs 57,921,371 + 570) and its last event was found within
+0.12 s of the trace's end. **That is a gross truncation check only, not
+proof that every event was kept** (owner's review of 2026-12-09): the
+analyzer's two counters overlap (an event with a timestamp can also be
+counted malformed, while lines without a timestamp, xperf's messages and
+continuation lines, are counted malformed only), the sums are off by
++69 and −66 rows, and a last timestamp near the end cannot show events
+missing in the middle. Exact completeness of these two dumps stays
+unresolved; the traces are deleted. The next trace whose dump warns is
+checked per priced event class, and kept until that check passes
+([Command](#command)).
+
+| Run | Conditions | Predicted | Measured |
+| --- | --- | --- | --- |
+| `idle-2`, 120 s | 383–391 processes, 13.9–14.2 GB free, owner hands off | 250–600 MB; file requests < 1,355/s, QueuePacket < 374/s, switches < 6,650/s | 178 MB (miss); 945 / 39 / 5,106 per s; machine CPU 41.7 s in 124 s (0.34 core) |
+| `idle-sys-2`, 60 s, system calls | same | 0.3–1.3 GB; 30,000–150,000 calls/s | 204 MB (miss); 29,222 calls/s (just below: miss, quiet side) |
+| `build-2` (B1 again), 180 s | 393 processes, 14.6 GB free | 90–110 s; 1.5–2.4 GB; 525–545 processes; 3.7–4.9 M file events | 94 s; 1,260 MB (miss); 538; 4,302,239 (B1: 4,307,734) |
+| `build-sys-2` (B2 again), 150 s, system calls | 396 processes, 13.4 GB free | 90–115 s; kernel part 3.5–6.5 GB; 15–22 M tree calls | 88 s (miss); about 2.0 GB (miss); **13,443,154** (miss, above the 12.94 M refutation line) |
+
+Both builds are whole-build traces: cargo's root started 4.6 and 3.9 s
+into the trace and ended 99.7 and 92.7 s in. The idle pair gives the
+baseline the research question asked for, for this machine in this state,
+at the trace level (the counter part is still to run, below). Idle against
+build, each ratio with its scope and window:
+
+| Rate, whole machine | Idle | Build | Ratio | Build window |
+| --- | --- | --- | --- | --- |
+| System calls, trace | 29,222/s (`idle-sys-2`, 60 s) | 135,191/s (`build-sys-2`) | 4.6 | the whole 153.3 s trace, including about 60 s after the root ended |
+| System calls, counter | — | 198,613/s (`build-sys-2`'s sampler) | 6.8 against the idle trace | the sampler's 90.6 s around the build; a different instrument from the idle figure |
+| File requests, trace | 945/s (`idle-2`, 124 s) | 15,999/s (`build-2`) | 16.9 | the whole 182.7 s trace, including about 83 s after the root ended |
+
+The trace ratios are full-trace averages and understate the rate during
+compilation; the counter ratio is closer to it but compares two
+instruments.
+
+**The failed scaling assumption.** The prediction of 15–22 M system calls
+assumed the build's untraced last 39 % on 2026-12-08 made calls at about
+the rate of its first 61 %. The whole build made 13.44 M, only 0.5 M more
+than the 12.94 M counted in the first 57.4 s then: nearly all of the
+build's system calls fall early, or the two builds differ (one run each).
+No published figure scaled 12.94 M by the traced share, but the
+**17.46 M provisional sum** rested on the same kind of assumption: it
+added the whole machine's 36.3 s tail as if the build's calls continued.
+It is withdrawn, and with it every figure built on it in the
+[traced-build tables](#traced-builds-2026-12-08): the upper ends 1.27 %
+(saving, additive), 1.13 % (replacement), 1.09 % and 0.97 % (mitigation
+cost), and the ranges 0.84–1.27 % and 0.76–1.13 % quoted in the
+[isolation note](../../research/isolation/application.md) and the
+[handoff](../../handoff.md). The 12.94 M rows stand as what they were, a
+partial count.
+
+**Two CPU denominators, 23 % apart.** The trace's scheduled CPU of the
+tree (each thread's switch-in to its switch-out) is 725.7 s and 729.6 s;
+the sampler's tree CPU is 592.5 s and 588.2 s. The trace saw 538
+processes, the sampler 316: it misses processes shorter than its 1 s
+interval, which pushes its figure down. On that ground the trace figure is
+the more complete one. Whether the missed processes account for the whole
+gap of about 137 s was not checked (the per-process data is deleted), so
+the size of the gap is recorded as unexplained, and both are shown.
+
+**The two denominators also cover different windows** (owner's review of
+2026-12-09). In `build-sys-2` the root ended 92.68 s into the trace, but
+only 537 of the tree's 538 processes have a recorded end, so the
+analyzer counts the tree's calls, file events and scheduled CPU up to
+the last event, 153.28 s: 60.60 s in which a descendant could still
+have worked after the root ended (`build-2`: 83.06 s). The sampler's CPU
+covers 90.62 s around the build. So the sampler column divides counts
+from the longer window by CPU from the shorter one, and the trace column
+uses one window for both but may include work after the build. The saved
+aggregates do not show whether any tree work fell after the root's end,
+so this may also be part of the CPU gap. The percentages below stand as
+computed and carry this qualification; a repeat saves the counts and
+CPU within the root's lifetime and after it separately (Planned runs).
+
+**Priced from one build.** For the first time system calls and file
+events come from the same build (`build-sys-2`), its whole run, with the
+same prices and rules as above (saving: 189.1 − 1.1 ns per call, 984.5 −
+1.1 ns per round trip; mitigation cost: 189.1 − 20.5 and 984.5 − 160.5
+ns; additive and replacement rules as defined above). As a share of the
+tree's CPU, trace denominator 729.6 s / sampler denominator 588.2 s:
+
+| File events priced | Kernel still walled: saving | In the kernel's space: saving, additive | … replacement | Mitigation cost, additive | … replacement |
+| --- | --- | --- | --- | --- | --- |
+| all 4,289,119 | 0.58 / 0.72 % | 0.92 / 1.15 % | 0.81 / 1.01 % | 0.80 / 0.99 % | 0.70 / 0.86 % |
+| without `Close`: 3,440,628 | 0.46 / 0.58 % | 0.81 / 1.00 % | 0.72 / 0.89 % | 0.70 / 0.87 % | 0.62 / 0.77 % |
+| without `Cleanup` and `Close`: 2,583,455 | 0.35 / 0.43 % | 0.69 / 0.86 % | 0.63 / 0.78 % | 0.60 / 0.75 % | 0.54 / 0.67 % |
+
+`build-2`'s file rows give the same walled-kernel savings to within 0.01
+point. **Reading:** with the kernel still walled the saving is 0.35–0.72 %,
+below the 1 % yardstick under every row and denominator. In the kernel's
+space it is 0.63–1.15 %: with the trace's denominator 0.63–0.92 %, all
+below the yardstick; with the sampler's 0.78–1.15 %, on either side of
+it: at or above 1 % only where every file event counts as a round trip
+(1.15 % additive, 1.01 % replacement) or every one but `Close` under the
+additive rule (1.00 %). The mitigation cost is 0.54–0.99 %. All of this
+still rests on the unvalidated mapping of Windows events to crossings,
+on counts and CPU taken over the windows described above, and on one
+build of one project.
+
+**Tracing's cost**, as before not separable: the traced builds took 94
+and 88 s (cargo), the untraced ones of 2026-12-07 89–94 s.
+
 ## Planned runs (proposed)
 
-None of these has run, and each needs the orchestration session's go;
+Each needs the orchestration session's go;
 the traced ones also need the owner at an elevated shell.
 
+- **Done 2026-12-09:** the build traces again and the idle baseline
+  below ran as `build-2`, `build-sys-2`, `idle-2` and `idle-sys-2`
+  ([results](#idle-baseline-and-whole-build-traces-2026-12-09)). Their
+  plans are kept as written.
+- **Still pending from the idle baseline: 60 s of counters** on the quiet
+  machine (`sample-counters.ps1` without a workload; no administrator
+  rights, but the same quiet host). The traces closed the baseline at the
+  trace level; the counter level, which the 2026-12-07 builds and every
+  sampler figure use, has no idle reference yet.
+- **Before any further build repeat:** the analyzer saves the tree's
+  calls, file events and scheduled CPU within the root's lifetime and,
+  apart, after it (owner's review of 2026-12-09), so the trace and
+  sampler figures can be put on the same window. Not built yet.
 - **The build traces again** (to put to the owner; plan corrected after
   the third review of 2026-12-08, which found the earlier one, system
   calls "in windows that overlap", impossible: Windows has one kernel
@@ -1051,7 +1211,9 @@ the traced ones also need the owner at an elevated shell.
   instance rule: events of a pid reused during those traces are listed
   under the name the trace first recorded for that pid, so their per-name
   rows may be slightly mixed; whole-machine rows are not affected. Their
-  raw files are deleted, so they cannot be redone. The build traces'
-  losses are unknown, and their machine-wide rows include the owner's
-  Discord reader (above).
+  raw files are deleted, so they cannot be redone. The 2026-12-08 build
+  traces' losses are unknown, and their machine-wide rows include the
+  owner's Discord reader (above); the 2026-12-09 traces recorded 0 lost
+  events with the reader closed, with the dump check's limits stated in
+  their section.
 - Tracing's own cost has not been separated from run-to-run variation.

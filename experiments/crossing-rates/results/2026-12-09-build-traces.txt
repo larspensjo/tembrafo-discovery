@@ -1,0 +1,187 @@
+# Traced release builds of discord-wrapper at 73554a4 (root crate), 2026-12-09, repeat of 2026-12-08 under the corrected plan: one continuous capture per build. Run with the orchestration session's "host quiet" (no lane building or measuring); the owner ran trace-admin.ps1 elevated; the Discord reader (singularity-desktop) was CLOSED; the Discord app, ChatGPT, Chrome and 13 claude processes were open, 2 idle codex processes, no other cargo or rustc.
+# Same build as before: cargo build --release --offline, 16 logical CPUs, empty CARGO_TARGET_DIR in the session scratchpad, deleted afterwards. The sampler (sample-counters.ps1 -WaitForTag) started cargo 2 s after the trace's ready file.
+
+== build-2 (B1 repeat, no system calls): trace-admin.ps1 -Tag build-2 -Seconds 180 -MaxFileMB 4096; tracing 10:15:44.383-10:18:44.616, bound reached: time; merged 1,260 MB; exit 0 (merged).
+# Host before: 393 processes, 14.6 GB physical memory free. cargo: 'Finished `release` profile [optimized] target(s) in 1m 34s'; 152 Compiling lines; exit code 0.
+# Losses: 0 lost events, 0 lost buffers (xperf -a tracestats).
+# Dump: xperf -o returned 262403 and printed 42 ''EventSink ... signaled an Invalid Event'' warnings, classic event GUID(s) {b3e675d7-2554-4f18-830b-2762732560de}, then ''invalid data events have been encountered''. What the code means is NOT verified; the figures below are not called clean on that point.
+# Dump completeness check (before deleting): tracestats -detail sums 16,416,052 events over its 13 classes; the analyzer read 16,415,439 events plus 682 malformed rows; the last event at 182.73 s of the trace's 182.85 s (tracestats start to end). Passed.
+# ANNOTATED 2026-12-09 (owner's review): the check above is a gross truncation check only. The analyzer's events and malformed rows overlap (an event with a timestamp can also be counted malformed; lines without a timestamp are counted malformed only), the sum is 69 rows above tracestats, and a last timestamp near the end cannot show events missing in the middle. Exact completeness of this dump is unresolved; the trace is deleted.
+# Coverage: cargo's root (rustup.exe proxy) P-Start 4.64 s and P-End 99.67 s into the trace: the whole build is traced.
+# Predicted before the run: 90-110 s build, 1.5-2.4 GB, 525-545 processes, 3.7-4.9 M file events (every FileIo kind but OpEnd), 0 lost, trace-derived tree CPU 590-850 s and at least the sampler's. Measured: 94 s; 1,260 MB (below the range: a miss of the size estimate); 538 processes; 4,302,239 file events (requests 2,589,633 + cleanup/close 1,705,708 + unclassified 6,898; B1 of 2026-12-08: 4,307,734); 0 lost; tree scheduled CPU 725.71 s, sampler 592.47 s.
+# Aggregates from crossings.exe etw --root-start <workload pid> <sampler pid> and crossings.exe --workload. The .etl, its dump, the counter CSV and cargo's output were deleted after this summary. Image names only.
+
+-- trace build-2, tree of the workload
+trace: 182.73 s from first to last event (the machine-rate denominator), 16415439 events, 171990 not decoded by xperf
+malformed event rows: 682
+measured tree: 538 processes (build-script-build.exe x17, build-script-main.exe x1, cargo.exe x1, cl.exe x258, conhost.exe x1, git.exe x16, lib.exe x13, link.exe x41, rustc.exe x188, rustup.exe x1, vctip.exe x1)
+root rustup.exe: P-Start 4.64 s, P-End 99.67 s into the trace: the whole workload is traced
+tree rates per second of: root start to trace end (tree has an unobserved end), 4.64-182.73 s into the trace (178.09 s)
+tree processes with a P-End in the trace: 537 of 538; events of their pids after their end, not attributed: 4430
+whole machine: 393 rundown processes with an unresolved creator; 8442 counted events after their process ended; 288 counted events without a process
+
+events                                           tree    tree /s  whole machine machine /s
+context switches in (observation)             1942049      10905        3165408      17323
+  of them from another process                 971129       5453        1725697       9444
+scheduled CPU time from context switches (each thread's switch-in to its switch-out): tree 725.71 s (4.08 cores over the tree interval); whole machine, idle excluded, 888.21 s
+  switch-outs without a switch-in in the trace (ran from before it; time before the first event not counted): 3; second switch-ins without a switch-out (earlier interval dropped): 0; threads on a CPU at the last event (counted up to it): 1
+system calls                               not traced
+file requests (unvalidated list)              2589633      14541        2923455      15999
+  Create                                      1414928       7945        1509307       8260
+  DirEnum                                      737204       4140         748955       4099
+  QueryInfo                                    216148       1214         324304       1775
+  Write                                        112477        632         143207        784
+  Read                                          97782        549         118667        649
+  FSCTL                                          7508         42          70549        386
+  SetInfo                                        1663          9           5770         32
+  Delete                                         1491          8           1596          9
+  DirNotify                                         0          0            423          2
+  Rename                                          307          2            369          2
+  Flush                                           125          1            308          2
+disk I/O                                         8530         48          34541        189
+virtual memory                                 985429       5533        1249462       6838
+processes and threads started                    6712         38           8767         48
+DxgKrnl QueuePacket start events                    0          0           8862         48
+DxgKrnl Present events                              0          0            170          1
+DxgKrnl CPU signal events                         397          2           3535         19
+DxgKrnl profiler entries (nested)                8672         49          75727        414
+file handle cleanup and close                 1705708       9578        1890875      10348
+  Close                                        848320       4764         947420       5185
+  Cleanup                                      857388       4814         943455       5163
+file name and rundown records                       0          0              0          0
+file events, unclassified                        6898         39           9861         54
+  QueryEA                                        5285         30           7010         38
+  QuerySecurity                                  1613          9           2827         15
+  SetSecurity                                       0          0             23          0
+  SetEA                                             0          0              1          0
+
+illustrative prices (tree; each event priced as one crossing at the boundary probe's bare-metal means; not a model of a service):
+  system call entries                      not traced: price unavailable
+  file requests (unvalidated list)         2589633 (14541/s) x round trip: policy A + TSA 984.5 ns: 1.432 % of a core, 0.351 % of the tree's scheduled CPU | old microcode 586.5 ns: 0.853 % of a core, 0.209 % of the tree's scheduled CPU | unprotected 160.5 ns: 0.233 % of a core, 0.057 % of the tree's scheduled CPU
+  file cleanup and close                   1705708 (9578/s) x round trip: policy A + TSA 984.5 ns: 0.943 % of a core, 0.231 % of the tree's scheduled CPU | old microcode 586.5 ns: 0.562 % of a core, 0.138 % of the tree's scheduled CPU | unprotected 160.5 ns: 0.154 % of a core, 0.038 % of the tree's scheduled CPU
+  DxgKrnl queue, present, signal events    397 (2/s) x round trip: policy A + TSA 984.5 ns: 0.000 % of a core, 0.000 % of the tree's scheduled CPU | old microcode 586.5 ns: 0.000 % of a core, 0.000 % of the tree's scheduled CPU | unprotected 160.5 ns: 0.000 % of a core, 0.000 % of the tree's scheduled CPU
+DxgKrnl profiler function ids in the tree (unnamed in the dump): 5155 x1581, 4014 x1432, 4015 x1239, 5043 x1208, 2000 x1038, 8009 x803, 3 x537, 4013 x415
+
+-- counters, same run (crossings --workload)
+window: 96.67 s
+processes told apart by pid and creation time; tree links resting on an unseen interval: 4
+measured tree: 316 processes (build-script-build x2, build-script-main x1, cargo x1, cl x194, lib x1, link x4, rustc x111, rustup x1, vctip x1)
+tree CPU time: 592.47 s (6.13 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                        1129259        11682
+I/O read operations                       78613          813
+I/O write operations                      80725          835
+I/O other operations                    1904768        19704
+page faults                             6699889        69307
+system calls (whole machine)           18619616       192610
+context switches (whole machine)        3847022        39795
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+lowest available memory in the window: 12135 MB (whole machine)
+sampler: 22.36 s CPU (23.1 % of one core), 11115 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   3.64 % of a core | tree I/O ops as round trips x  984.5 ns:  2.102 % of a core,  0.343 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   0.85 % of a core | tree I/O ops as round trips x  586.5 ns:  1.252 % of a core,  0.204 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.39 % of a core | tree I/O ops as round trips x  160.5 ns:  0.343 % of a core,  0.056 % of tree CPU
+
+== build-sys-2 (B2 repeat, with system calls): trace-admin.ps1 -Tag build-sys-2 -Seconds 150 -MaxFileMB 8192 -Syscalls; kernel flags ended +SYSCALL; tracing 11:23:20.412-11:25:50.522, bound reached: time; merged 2,228 MB (kernel part about 2.0 GB); exit 0 (merged).
+# A first sampler for this run timed out after 15 min before the trace started (no build ran; its waiting-only CSV was deleted); re-armed at the owner's word. Host before: 396 processes, 13.4 GB physical memory free; same applications as for build-2.
+# cargo: 'Finished `release` profile [optimized] target(s) in 1m 28s'; 152 Compiling lines; exit code 0.
+# Losses: 0 lost events, 0 lost buffers (xperf -a tracestats).
+# Dump: xperf -o returned 262403 after 42 'signaled an Invalid Event' warnings, classic event GUID {b3e675d7-2554-4f18-830b-2762732560de}, then 'invalid data events have been encountered'. Meaning NOT verified; figures not called clean on that point.
+# Dump completeness check (before deleting): tracestats -detail sums 57,922,007 events over 14 classes; the analyzer read 57,921,371 events plus 570 malformed rows; last event at 153.28 s of the trace's 153.33 s. Passed. Dump 8.07 GB.
+# ANNOTATED 2026-12-09 (owner's review): the check above is a gross truncation check only. The analyzer's events and malformed rows overlap, the sum is 66 rows below tracestats, and a last timestamp near the end cannot show events missing in the middle. Exact completeness of this dump is unresolved; the trace is deleted.
+# Coverage: root (rustup.exe proxy) P-Start 3.94 s, P-End 92.68 s into the trace: the whole build is traced.
+# Predicted before the run: 90-115 s build; kernel part 3.5-6.5 GB; tree system calls 15-22 M, a count, not "not traced"; 0 lost; refuted if under 12.94 M, a size stop or no P-End. Measured: 88 s (just below the range); kernel part about 2.0 GB (below: a miss of the size estimate); tree system calls 13,443,154 (13,438,352 into ntoskrnl.exe, 4,802 into win32k.sys): BELOW the predicted 15-22 M, above the 12.94 M refutation line. The prediction assumed the 2026-12-08 count over the build's first 61 % (12.94 M) scaled to the whole build; this whole-build count shows that assumption wrong: almost all of the build's system calls fall in its first part, or the two builds differ.
+
+-- trace build-sys-2, tree of the workload
+trace: 153.28 s from first to last event (the machine-rate denominator), 57921371 events, 176714 not decoded by xperf
+malformed event rows: 570
+measured tree: 538 processes (build-script-build.exe x17, build-script-main.exe x1, cargo.exe x1, cl.exe x258, conhost.exe x1, git.exe x16, lib.exe x13, link.exe x41, rustc.exe x188, rustup.exe x1, vctip.exe x1)
+root rustup.exe: P-Start 3.94 s, P-End 92.68 s into the trace: the whole workload is traced
+tree rates per second of: root start to trace end (tree has an unobserved end), 3.94-153.28 s into the trace (149.35 s)
+tree processes with a P-End in the trace: 537 of 538; events of their pids after their end, not attributed: 6703
+whole machine: 396 rundown processes with an unresolved creator; 11201 counted events after their process ended; 44 counted events without a process
+
+events                                           tree    tree /s  whole machine machine /s
+context switches in (observation)             1914190      12817        3158973      20609
+  of them from another process                1060304       7100        1808362      11797
+scheduled CPU time from context switches (each thread's switch-in to its switch-out): tree 729.57 s (4.89 cores over the tree interval); whole machine, idle excluded, 873.80 s
+  switch-outs without a switch-in in the trace (ran from before it; time before the first event not counted): 1; second switch-ins without a switch-out (earlier interval dropped): 0; threads on a CPU at the last event (counted up to it): 1
+system calls                                 13443154      90013       20722660     135191
+file requests (unvalidated list)              2579988      17275        2920904      19055
+  Create                                      1414679       9472        1516862       9896
+  DirEnum                                      737169       4936         752174       4907
+  QueryInfo                                    215995       1446         306970       2003
+  Write                                        112406        753         139090        907
+  Read                                          92079        617         133866        873
+  FSCTL                                          4078         27          62272        406
+  SetInfo                                        1659         11           6871         45
+  Delete                                         1491         10           1608         10
+  DirNotify                                         0          0            524          3
+  Rename                                          307          2            371          2
+  Flush                                           125          1            296          2
+disk I/O                                         2614         18          17002        111
+virtual memory                                 974993       6528        1221810       7971
+processes and threads started                    6720         45           8909         58
+DxgKrnl QueuePacket start events                    0          0          22203        145
+DxgKrnl Present events                              0          0            385          3
+DxgKrnl CPU signal events                         949          6           6173         40
+DxgKrnl profiler entries (nested)               14353         96         143067        933
+file handle cleanup and close                 1705664      11421        1894431      12359
+  Close                                        848491       5681         949152       6192
+  Cleanup                                      857173       5739         945279       6167
+file name and rundown records                       0          0              0          0
+file events, unclassified                        3467         23           6709         44
+  QueryEA                                        1856         12           3831         25
+  QuerySecurity                                  1611         11           2857         19
+  SetSecurity                                       0          0             21          0
+  system calls into ntoskrnl.exe             13438352      89981       20451925     133425
+  system calls into win32k.sys                   4802         32         270735       1766
+
+illustrative prices (tree; each event priced as one crossing at the boundary probe's bare-metal means; not a model of a service):
+  system call entries                      13443154 (90013/s) x system call: policy A + TSA 189.1 ns: 1.702 % of a core, 0.348 % of the tree's scheduled CPU | old microcode 44.0 ns: 0.396 % of a core, 0.081 % of the tree's scheduled CPU | unprotected 20.5 ns: 0.184 % of a core, 0.038 % of the tree's scheduled CPU
+  file requests (unvalidated list)         2579988 (17275/s) x round trip: policy A + TSA 984.5 ns: 1.701 % of a core, 0.348 % of the tree's scheduled CPU | old microcode 586.5 ns: 1.013 % of a core, 0.207 % of the tree's scheduled CPU | unprotected 160.5 ns: 0.277 % of a core, 0.057 % of the tree's scheduled CPU
+  file cleanup and close                   1705664 (11421/s) x round trip: policy A + TSA 984.5 ns: 1.124 % of a core, 0.230 % of the tree's scheduled CPU | old microcode 586.5 ns: 0.670 % of a core, 0.137 % of the tree's scheduled CPU | unprotected 160.5 ns: 0.183 % of a core, 0.038 % of the tree's scheduled CPU
+  DxgKrnl queue, present, signal events    949 (6/s) x round trip: policy A + TSA 984.5 ns: 0.001 % of a core, 0.000 % of the tree's scheduled CPU | old microcode 586.5 ns: 0.000 % of a core, 0.000 % of the tree's scheduled CPU | unprotected 160.5 ns: 0.000 % of a core, 0.000 % of the tree's scheduled CPU
+DxgKrnl profiler function ids in the tree (unnamed in the dump): 5155 x3074, 4014 x2371, 4015 x2212, 5043 x2075, 4013 x1091, 2000 x1038, 8009 x992, 3 x537
+
+-- counters, same run (crossings --workload)
+window: 90.62 s
+processes told apart by pid and creation time; tree links resting on an unseen interval: 3
+measured tree: 316 processes (build-script-build x2, build-script-main x1, cargo x1, cl x196, lib x1, link x6, rustc x107, rustup x1, vctip x1)
+tree CPU time: 588.20 s (6.49 cores on average)
+
+counted (tree unless marked)              total   per second
+context switches                        1071651        11826
+I/O read operations                       77032          850
+I/O write operations                      80201          885
+I/O other operations                    1748528        19295
+page faults                             6568356        72483
+system calls (whole machine)           17998088       198613
+context switches (whole machine)        3804349        41982
+GPU 3d engine busy                       0.000s         0.0%
+GPU copy engine busy                     0.000s         0.0%
+GPU legacyoverlay engine busy            0.000s         0.0%
+GPU ofa_0 engine busy                    0.000s         0.0%
+GPU security engine busy                 0.000s         0.0%
+GPU security_1 engine busy               0.000s         0.0%
+GPU videodecode engine busy              0.000s         0.0%
+GPU videoencode engine busy              0.000s         0.0%
+GPU vr engine busy                       0.000s         0.0%
+lowest available memory in the window: 10652 MB (whole machine)
+sampler: 21.00 s CPU (23.2 % of one core), 9536 context switches
+
+cost as a share of one core (rate x cost); and of the tree's CPU time
+  policy A + TSA   whole-machine system calls x  189.1 ns:   3.76 % of a core | tree I/O ops as round trips x  984.5 ns:  2.070 % of a core,  0.319 % of tree CPU
+  old microcode    whole-machine system calls x   44.0 ns:   0.87 % of a core | tree I/O ops as round trips x  586.5 ns:  1.233 % of a core,  0.190 % of tree CPU
+  unprotected      whole-machine system calls x   20.5 ns:   0.41 % of a core | tree I/O ops as round trips x  160.5 ns:  0.337 % of a core,  0.052 % of tree CPU

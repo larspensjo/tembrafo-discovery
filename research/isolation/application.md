@@ -684,8 +684,28 @@ replacing one; both ranges straddle the 1 % yardstick. The mitigations
 alone cost 0.73–1.09 % or 0.65–0.97 % under the same two rules
 ([priced rows](../../experiments/crossing-rates/README.md#traced-builds-2026-12-08)).
 Scenarios from two builds, not a measured range of one; lost events
-unknown, CPU time not validated. The game
-(Meridian) is not yet measured.
+unknown, CPU time not validated. *Superseded 2026-12-09:* a whole-build
+trace of the same build with system calls
+([results](../../experiments/crossing-rates/README.md#idle-baseline-and-whole-build-traces-2026-12-09),
+0 lost events) counted 13.44 M system calls, only 0.5 M more than the
+first 57.4 s above, so the higher figure, which added the machine's calls
+for B2's tail, is withdrawn with every range built on it. Priced from
+this one build, as a share of the build's CPU measured two ways (the
+trace's 729.6 s, which covers all 538 processes, and the sampler's
+588.2 s, which misses the short ones; the gap is not fully explained):
+the saving with the kernel still walled is 0.35–0.72 %; in the kernel's
+space 0.63–0.92 % with the trace's CPU time, all below the 1 %
+yardstick, or 0.78–1.15 % with the sampler's, on either side of it; the
+mitigations cost 0.54–0.99 %. Still under the unverified mapping of
+Windows file events to round trips, one build of one project, and over
+mismatched windows: the trace counts the build's processes up to the
+trace's end, 60.6 s after the build's root ended, since one process has
+no recorded end, while the sampler's CPU covers 90.6 s around the build;
+whether any work fell after the root's end is not shown. The dumps
+passed only a gross truncation check. An idle baseline on the same day,
+at the trace level: about 29,000 system calls and 950 file requests per
+second machine-wide, 4.6 and 16.9 times below the build's full-trace
+averages. The game (Meridian) is not yet measured.
 
 ## Open questions for the next steps
 

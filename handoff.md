@@ -354,14 +354,29 @@ The third review's sixteen findings all held and are fixed in the working
 tree, each with a test that fails without its fix: among them a run lock
 so that two invocations cannot stop each other's sessions, a cleanup
 command limited to one run's files, and a capture plan of one continuous
-trace per build, since overlapping windows are impossible. Next, each on
-the orchestration session's go: the build traces again, one continuous
-capture per build with both of the root's endpoints in the trace (the
-owner's call), with `-Syscalls` for the second build, both CPU
-denominators saved and losses recorded as numbers; an idle baseline on a
-quiet machine (the 2026-12-07 traces were desktop load and do not close
-the idle question); the file and GPU calibrations, then Meridian, still
-pending ([planned runs](experiments/crossing-rates/README.md#planned-runs-proposed)).*
+trace per build, since overlapping windows are impossible. Committed as
+c2d63d9 (not pushed). On 2026-12-09 the idle baseline and both build
+traces ran, each a whole capture with 0 lost events
+([results](experiments/crossing-rates/README.md#idle-baseline-and-whole-build-traces-2026-12-09)).
+The build with system calls made 13.44 M, below the predicted 15–22 M:
+the 17.46 M provisional sum and every range built on it (the upper ends
+above) are withdrawn. Priced from that one build: saving 0.35–0.72 %
+with the kernel still walled; in the kernel's space 0.63–0.92 % of the
+trace's CPU time (729.6 s) or 0.78–1.15 % of the sampler's (588.2 s), a
+23 % gap not fully explained; mitigation cost 0.54–0.99 %. These carry
+two qualifications from the owner's review of 2026-12-09: the trace's
+counts and CPU run to the trace's end, 60.6 s past the root's exit
+(one of 538 processes has no recorded end), while the sampler's CPU
+covers 90.6 s around the build; and the dumps passed only a gross
+truncation check. xperf's dump returns 262403 with an invalid-event
+warning on every trace, not yet understood; the README's delete step
+accepts that code for the dump only, and then only after a per-class
+completeness check is recorded (`$dumpChecked`), with
+`readme-commands.tests.ps1`. Next, each on the orchestration session's
+go: the 60 s of idle counters still pending from the baseline, the file
+and GPU calibrations, then Meridian; before any further build repeat the
+analyzer must split the tree's counts and CPU at the root's exit
+([planned runs](experiments/crossing-rates/README.md#planned-runs-proposed)).*
 
 Question: how often do a game, a complete build and the idle machine
 cross into the kernel and into what would be another application or
