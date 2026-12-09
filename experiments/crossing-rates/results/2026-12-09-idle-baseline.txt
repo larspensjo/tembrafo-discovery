@@ -97,3 +97,31 @@ illustrative prices (whole machine; each event priced as one crossing at the bou
   file cleanup and close                   26077 (415/s) x round trip: policy A + TSA 984.5 ns: 0.041 % of a core | old microcode 586.5 ns: 0.024 % of a core | unprotected 160.5 ns: 0.007 % of a core
   DxgKrnl queue, present, signal events    4036 (64/s) x round trip: policy A + TSA 984.5 ns: 0.006 % of a core | old microcode 586.5 ns: 0.004 % of a core | unprotected 160.5 ns: 0.001 % of a core
 per Present event (26 events, 0.4/s; not yet validated as frames): 70690.8 system calls, 118.3 QueuePacket events, 1590.4 file requests
+
+# idle-ctr-1, 2026-12-09 16:53:17-16:54:19 (local), counter sampler only (sample-counters.ps1 -Tag idle-ctr-1 -Seconds 60, no workload, non-admin, no trace), run by this session on the owner's word with the orchestration session's "host quiet" (no lane building, testing or on the GPU; Discord reader closed, checked before the start; 5 idle blender-mcp helper processes running; 11.6 GB free at 16:53). Sampler exit 0.
+# Aggregates from crossings.exe <csv> --machine; the CSV was deleted after this summary. Different time of day from idle-2/idle-sys-2 (09:42-09:50); the owner was not asked to keep hands off.
+# CONDITIONS (added the same evening, from the orchestration session): NOT hands-off. The owner typed to the orchestration session at 16:53; that session ran process-list commands at 16:53:02 and 16:53:48 (the second inside this window), and several Claude sessions were exchanging messages. The morning idle traces were recorded as owner hands-off. So this run and idle-2/idle-sys-2 differ in user activity as well as in instrument and time of day.
+window: 60.42 s
+system calls (whole machine)            5420451        89711
+context switches (whole machine)        1304468        21590
+lowest available memory in the window: 11335 MB (whole machine)
+sampler: 14.41 s CPU (23.8 % of one core), 2100 context switches
+# Against the idle trace: the counter reads 89,711 system calls/s where idle-sys-2's trace saw 29,222/s (3.1x, +60,489/s), and 21,590 context switches/s where idle-2's trace saw 5,106/s (4.2x). The traces did not run the sampler; this run did, and the sampler used 23.8 % of a core. Whether the difference is the sampler's own load, a difference in what the counter and the trace count, or a different moment is not separated by this run: unexplained.
+# Observation, not an explanation: during build-sys-2 the same two instruments differed by a similar amount (sampler 198,613/s whole machine, trace 135,191/s whole machine: +63,422/s).
+
+# idle-ctr-2 and idle-ctr-3, 2026-12-09 16:57:01-16:59:06 (local), back to back, counter sampler only, no workload, non-admin, run by this session with the orchestration session's go and "host quiet" (16:56: reader closed, no cargo, rustc, app or xperf; the Meridian lane doing a git merge only; 11.5 GB free; 479 tasklist lines). NOT hands-off as far as known: the owner was in conversation with the orchestration session around this time and Claude sessions were exchanging messages.
+# Purpose: does the sampler's own load cause the counter-vs-trace gap? Same 60 s, 1000 ms vs 10000 ms sampling interval. Prediction written before the runs: idle-ctr-2 75,000-105,000 calls/s, sampler 20-30 % of a core; idle-ctr-3 sampler about 2-4 % of a core; "sampler load causes the gap" if idle-ctr-3 <= 45,000/s; refuted if >= 75,000/s; between = partial.
+== idle-ctr-2, -IntervalMs 1000
+window: 60.48 s
+system calls (whole machine)            7727224       127765
+context switches (whole machine)        1352457        22362
+lowest available memory in the window: 11535 MB (whole machine)
+sampler: 14.97 s CPU (24.7 % of one core), 2448 context switches
+== idle-ctr-3, -IntervalMs 10000
+window: 60.05 s
+system calls (whole machine)            4700967        78280
+context switches (whole machine)        1078729        17963
+lowest available memory in the window: 11573 MB (whole machine)
+sampler: 3.03 s CPU (5.0 % of one core), 320 context switches
+# Against the prediction: idle-ctr-2 127,765/s is above its 75,000-105,000 range (miss); idle-ctr-3's sampler used 5.0 % of a core, above the 2-4 % predicted (miss, it fell fivefold, not tenfold). idle-ctr-3 reads 78,280/s, at or above 75,000/s: it met the refutation threshold written beforehand, and the sampler's CPU fell. That does not settle the sampler's contribution to the gap (uncontrolled background activity in each run; CPU time is not the number of system calls the sampler induced): unresolved (review of 2026-12-09 evening).
+# The three idle counter runs within 6 minutes read 89,711, 127,765 and 78,280 calls/s: the two 1000 ms runs differ by 38,054/s, the 1000-to-10000 ms change was 49,485/s; with one run per setting this does not show which effect is larger, on a host that was not hands-off. CSVs deleted after this summary.

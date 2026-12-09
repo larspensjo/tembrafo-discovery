@@ -1,0 +1,25 @@
+# same-1, 2026-12-09: counter sampler and elevated -Syscalls trace over the same minute, to decide the counter-vs-trace system-call gap.
+# Conditions: orchestration session's "host quiet" at 17:49 (Meridian compile ended 17:07; no cargo, rustc or app; Discord reader not running, checked again before the start; 12.0 GB free; no lane started anything until the end was reported). Owner ran trace-admin.ps1 elevated and was asked to keep hands off for the minute.
+# Trace: trace-admin.ps1 -Tag same-1 -Seconds 60 -MaxFileMB 4096 -Syscalls; tracing 17:50:03.755-17:51:03.955, bound reached: time; merged 437 MB; exit 0 (merged); afterwards neither of our sessions in logman query -ets.
+# Sampler: sample-counters.ps1 -Tag same-1 -WaitForTag same-1 -PreSeconds 2 -PostSeconds 2, workload a placeholder that only waits (pwsh -NoProfile -Command Start-Sleep -Seconds 50), started 17:50:07.258, exit 0. The counter window (52.33 s) lies inside the trace.
+# Prediction written before the run: trace 25,000-60,000 calls/s; instruments agree if the counter reads 0.85-1.15x the trace; count differently if the counter reads >= trace + 40,000/s; anything else in between, no cause named.
+# xperf -a tracestats: 0 lost events, 0 lost buffers. Dump: xperf -o returned 262403 (seen as 3 by the shell) after 42 'signaled an Invalid Event' warnings, as on every earlier trace; meaning NOT verified.
+# Per-class completeness check (before deleting): tracestats -detail against the dump's rows per class: SysCall Enter 4,446,006 vs 4,446,006 counted by the analyzer; CSwitch 753,985 vs 753,986 rows; FileIo Create 30,642 vs 30,643; Cleanup 26,826 vs 26,827; Close 26,870 vs 26,871 (each dump class has one extra line, its type definition). Only these classes were compared: GPU classes, the other file classes, timestamped-row counts and the endpoint timestamps were not, so the procedure's full completeness check is unverified; the exact system-call match stands as evidence for the system-call total. The .etl, the dump and the CSV were deleted after this summary.
+
+== trace, whole machine (crossings.exe etw --machine)
+trace: 63.92 s from first to last event, 11601320 events, 109247 not decoded by xperf; malformed rows 421
+system calls                                  4446006      69561
+  into ntoskrnl.exe                           2847833      44556
+  into win32k.sys                             1598173      25005
+context switches in                            500460       7830
+scheduled CPU time, whole machine, idle excluded: 59.94 s
+
+== counter, whole machine (crossings.exe <csv> --machine)
+window: 52.33 s
+system calls (whole machine)            2906958        55555
+context switches (whole machine)         563836        10775
+lowest available memory in the window: 11871 MB (whole machine)
+sampler: 10.70 s CPU (20.5 % of one core), 1282 context switches
+
+# Result: the counter reads 55,555 calls/s against the trace's 69,561/s, 0.80x: below the trace, not above it. By the conditions written beforehand this is "in between": neither agreement (0.85-1.15x) nor the counter reading >= 40,000/s more. The trace rate 69,561/s was above the predicted 25,000-60,000/s (miss).
+# 0.80x is the ratio of two averages over different windows (trace 63.92 s, counter the middle 52.33 s). The saved totals do not fix the order during the overlap: the trace would equal the counter there if it recorded its remaining 1,539,048 calls in the outer 11.59 s (about 132,791/s, including the start and end rundowns); a higher outer rate would put the trace below the counter. What follows by arithmetic: the counter's own 55,555/s rules out a 60,000/s undercount by the trace in that window; a smaller undercount remains possible. Why the counter read 3x the morning idle trace earlier is unexplained. A repeat saves the trace's entry count between the two counter snapshots, with their timestamps, before deleting the trace (review of 2026-12-09 evening). Context switches: counter 10,775/s against the trace's 7,830 switch-ins/s (1.38x); the two count differently defined events, not compared further.

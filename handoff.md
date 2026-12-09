@@ -373,8 +373,17 @@ warning on every trace, not yet understood; the README's delete step
 accepts that code for the dump only, and then only after a per-class
 completeness check is recorded (`$dumpChecked`), with
 `readme-commands.tests.ps1`. Next, each on the orchestration session's
-go: the 60 s of idle counters still pending from the baseline, the file
-and GPU calibrations, then Meridian; before any further build repeat the
+go: the file and GPU calibrations (the 60 s of idle counters ran at
+16:53 as `idle-ctr-1`, then `idle-ctr-2`/`-3` at 1000/10000 ms: 78,280–
+127,765 system calls/s against the idle trace's 29,222/s, not hands-off;
+the 10000 ms run met the threshold written beforehand, but the
+sampler's contribution stays unresolved; the build-time gap may be a
+window artefact. Then `same-1` at 17:50, sampler and trace in the same
+minute, owner hands off: counter 55,555/s against the trace's 69,561/s,
+over unequal windows, so the order during the overlap is not fixed;
+it rules out a 60,000/s undercount by the trace there, not a smaller
+one. The kernel's-space table with 5.75 M more calls is a sensitivity
+case, not a bound; the measured figures stand), then Meridian; before any further build repeat the
 analyzer must split the tree's counts and CPU at the root's exit
 ([planned runs](experiments/crossing-rates/README.md#planned-runs-proposed)).*
 

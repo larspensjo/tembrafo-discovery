@@ -1019,18 +1019,85 @@ checked per priced event class, and kept until that check passes
 Both builds are whole-build traces: cargo's root started 4.6 and 3.9 s
 into the trace and ended 99.7 and 92.7 s in. The idle pair gives the
 baseline the research question asked for, for this machine in this state,
-at the trace level (the counter part is still to run, below). Idle against
+at the trace level; the counter part ran later as `idle-ctr-1` (below the table). Idle against
 build, each ratio with its scope and window:
 
 | Rate, whole machine | Idle | Build | Ratio | Build window |
 | --- | --- | --- | --- | --- |
 | System calls, trace | 29,222/s (`idle-sys-2`, 60 s) | 135,191/s (`build-sys-2`) | 4.6 | the whole 153.3 s trace, including about 60 s after the root ended |
-| System calls, counter | — | 198,613/s (`build-sys-2`'s sampler) | 6.8 against the idle trace | the sampler's 90.6 s around the build; a different instrument from the idle figure |
+| System calls, counter | 89,711/s (`idle-ctr-1`, 60 s, 16:53) | 198,613/s (`build-sys-2`'s sampler) | 2.2 (6.8 against the idle trace, mixing instruments) | the sampler's 90.6 s around the build |
 | File requests, trace | 945/s (`idle-2`, 124 s) | 15,999/s (`build-2`) | 16.9 | the whole 182.7 s trace, including about 83 s after the root ended |
 
 The trace ratios are full-trace averages and understate the rate during
-compilation; the counter ratio is closer to it but compares two
-instruments.
+compilation. The counter ratio, 2.2×, uses the same instrument in both
+runs; only the earlier 6.8× (build counter against the idle trace) mixed
+counter and trace.
+
+**Idle counters (`idle-ctr-1`, 2026-12-09 16:53, 60 s, sampler only, reader
+closed, host quiet).** The counter reads 89,711 system calls/s and 21,590
+context switches/s on the idle machine, 3.1 and 4.2 times what the idle
+traces saw (29,222/s and 5,106/s). The sampler ran during this run and
+used 23.8 % of a core; the traces ran without it. Whether the gap is the
+sampler's own load, a difference in what the two instruments count, or a
+different moment of the day is not separated: unexplained. This run was
+also **not hands-off**: the owner was typing to the orchestration session
+and that session ran process lists inside the window, while the morning
+idle traces were hands-off. So the idle comparison mixes instrument,
+time of day and user activity.
+
+Two more idle counter runs followed at 16:57–16:59 (`idle-ctr-2` at a
+1000 ms interval, `idle-ctr-3` at 10000 ms, prediction written first,
+again not hands-off): 127,765 and 78,280 calls/s. The slower run cut the
+sampler's own CPU from 24.7 % to 5.0 % of a core but still read
+78,280/s, which meets the refutation threshold written beforehand
+(at or above 75,000/s). That threshold result does not settle the
+sampler's contribution to the gap: each run had uncontrolled background
+activity, and the sampler's CPU time measures time, not the system calls
+it induced. The sampler's share stays unresolved; a causal estimate
+would need repeated, interleaved runs under comparable host activity.
+The first prediction missed (127,765/s against 75,000–105,000/s). The
+two 1000 ms runs differ by 38,054/s, the 1000-to-10000 ms change was
+49,485/s; with one run per setting these do not show which effect is
+larger.
+
+During `build-sys-2` the counter read 198,613/s against the trace's
+135,191/s, but **over different windows**: the counter over its 90.62 s
+around the build, the trace over all 153.28 s, including about 60 s
+after the build root ended. The saved aggregates hold no machine-wide
+trace count for the build window (the trace is deleted), so the two
+cannot be put on one window now. If the 60 s after the build ran near
+the idle trace's 29,222/s, the trace's machine-wide rate inside the
+build was about 200,000/s, close to the counter; that is arithmetic on
+an assumed tail rate, not a measurement. So the earlier "similar gap
+during the build" may be a window artefact and is withdrawn as an
+observation.
+
+**Same minute (`same-1`, 17:50, sampler and `-Syscalls` trace together,
+owner hands off, prediction written first).** The trace saw 69,561
+calls/s for the whole machine, the counter 55,555/s over its 52.3 s
+inside the trace. 0.80× is the ratio of these two published averages,
+which cover different windows (63.92 s and 52.33 s); it is "in
+between" by the conditions written beforehand. The saved totals do not
+fix the order during the overlap: the two would be equal there if the
+trace recorded its remaining 1,539,048 calls in the outer 11.59 s
+(about 132,791/s, which includes the start and end rundowns), and a
+higher outer rate would put the trace *below* the counter during the
+overlap. So the run does **not** show that the trace missed no calls.
+What it does show, by arithmetic: the counter's own 55,555/s rules out
+an undercount by the trace of 60,000/s in that window; a smaller
+undercount remains possible. Why the counter read three times the
+morning idle trace earlier is unexplained. The trace's 69,561/s also
+missed its predicted 25,000–60,000/s. Dump check, limited to what was
+recorded: the system-call entries equal xperf's count exactly
+(4,446,006); context switches and three file classes agree to within
+the one type-definition line; GPU classes, the other file classes and
+the endpoint timestamps were not compared, so the broader completeness
+check of the procedure is unverified. A repeat saves the trace's entry
+count between the two counter snapshots, with their timestamps, before
+the trace is deleted. Counter and trace system-call
+rates are still not compared across runs; the counter ratio above is the
+like-for-like one ([idle results](results/2026-12-09-idle-baseline.txt),
+[same-minute results](results/2026-12-09-same-window.txt)).
 
 **The failed scaling assumption.** The prediction of 15–22 M system calls
 assumed the build's untraced last 39 % on 2026-12-08 made calls at about
@@ -1096,6 +1163,50 @@ still rests on the unvalidated mapping of Windows events to crossings,
 on counts and CPU taken over the windows described above, and on one
 build of one project.
 
+**The system-call count itself is in doubt, in one direction** (added
+2026-12-09 after `idle-ctr-1`). Every system-call figure in the table
+above is the trace's count. The performance counter reads more: about
+60,000 calls/s more for the whole machine on the idle machine (+60,489/s)
+and a similar amount during `build-sys-2` (+63,422/s). Which instrument
+is right is unexplained (idle counters paragraph above). If the counter
+is right, the trace misses calls, and the tree's 13.44 M could be low;
+the walled-kernel column prices no system calls and is not affected.
+
+*Qualified the same evening:* the build-time +63,422/s compares the
+counter over 90.62 s with the trace over 153.28 s, which includes about
+60 s after the build; on the same window the two may agree (idle counters
+paragraph above). **The what-if below may therefore rest on a window
+artefact, not a real gap**; it is kept as recorded. *Then* `same-1`:
+the counter's average was 20 % below the trace's over overlapping but
+unequal windows; that rules out a 60,000/s undercount in that minute but
+not a smaller one (same-minute paragraph). The table below is a
+sensitivity case, not a bound; the measured figures above stand as the
+result.
+
+*Sensitivity case, not a finding and not a bound:* if the tree had made
+5.75 M more system calls (the build-time rate difference, 63,422/s, ×
+the sampler's 90.62 s; that product assigns the trace's full-run
+average to the sampler's window, and the trace's count inside that
+window is not known, so it is an assumption, not a worst case), × 188.0
+ns = 1.08 s more saving, the kernel's-space saving becomes:
+
+| File events priced | Additive, as measured | Additive, what-if | Replacement, as measured | Replacement, what-if |
+| --- | --- | --- | --- | --- |
+| all | 0.92 / 1.15 % | 1.07 / 1.33 % | 0.81 / 1.01 % | 0.96 / 1.19 % |
+| without `Close` | 0.81 / 1.00 % | 0.96 / 1.19 % | 0.72 / 0.89 % | 0.87 / 1.08 % |
+| without `Cleanup` and `Close` | 0.69 / 0.86 % | 0.84 / 1.05 % | 0.63 / 0.78 % | 0.78 / 0.96 % |
+
+(trace denominator / sampler denominator, as above.) The range would move
+from 0.63–1.15 % to 0.78–1.33 %; with the trace's denominator from
+0.63–0.92 % to 0.78–1.07 %. Three estimates would newly cross the 1 %
+yardstick: one with the trace's denominator (all file events, additive,
+0.92 → 1.07 %) and two with the sampler's (without `Close`,
+replacement, 0.89 → 1.08 %; without `Cleanup` and `Close`, additive,
+0.86 → 1.05 %). The mitigation cost would rise by 0.13 (trace
+denominator) or 0.16 (sampler denominator) points. This answers "what
+if the tree made 5.75 M more calls"; it does not replace any figure
+above.
+
 **Tracing's cost**, as before not separable: the traced builds took 94
 and 88 s (cargo), the untraced ones of 2026-12-07 89–94 s.
 
@@ -1108,15 +1219,33 @@ the traced ones also need the owner at an elevated shell.
   below ran as `build-2`, `build-sys-2`, `idle-2` and `idle-sys-2`
   ([results](#idle-baseline-and-whole-build-traces-2026-12-09)). Their
   plans are kept as written.
-- **Still pending from the idle baseline: 60 s of counters** on the quiet
-  machine (`sample-counters.ps1` without a workload; no administrator
-  rights, but the same quiet host). The traces closed the baseline at the
-  trace level; the counter level, which the 2026-12-07 builds and every
-  sampler figure use, has no idle reference yet.
+- **Done 2026-12-09 16:53: 60 s of idle counters** (`idle-ctr-1`), see
+  the idle counters paragraph under the 2026-12-09 results. It left one
+  question open: the counter reads about three times the trace's idle
+  system-call rate, unexplained.
+- **Proposed: separate the counter-vs-trace gap**, idle machine, reader
+  closed, host quiet. Two steps, cheapest first; both need the
+  orchestration session's go.
+  1. *Done 2026-12-09 16:57–16:59* as `idle-ctr-2` and `idle-ctr-3`
+     (1000 vs 10000 ms): 127,765 and 78,280 calls/s, sampler 24.7 % and
+     5.0 % of a core. 78,280/s met the refutation threshold written
+     beforehand; the sampler's contribution to the gap stays unresolved
+     (idle counters paragraph).
+  2. *Done 2026-12-09 17:50 as `same-1`:* counter 0.80× the trace,
+     as a ratio of averages over unequal windows; the order during the
+     overlap is not fixed by the saved totals (see the same-minute
+     paragraph). As proposed: *Owner at an elevated shell, hands off, 60 s:* sampler and `-Syscalls` trace in
+     the same 60 s (`-WaitForTag`, no workload). Same moment, so time of
+     day drops out; the trace also sees the sampler's own calls per
+     process. If the counter still reads about 60,000/s more than the
+     trace's whole-machine count, the two instruments count differently,
+     and which one prices a crossing needs a separate check before the
+     kernel's-space figures can stand.
 - **Before any further build repeat:** the analyzer saves the tree's
   calls, file events and scheduled CPU within the root's lifetime and,
-  apart, after it (owner's review of 2026-12-09), so the trace and
-  sampler figures can be put on the same window. Not built yet.
+  apart, after it (owner's review of 2026-12-09), and the whole machine's
+  system calls inside the sampler's window, so the trace and sampler
+  figures can be put on the same window. Not built yet.
 - **The build traces again** (to put to the owner; plan corrected after
   the third review of 2026-12-08, which found the earlier one, system
   calls "in windows that overlap", impossible: Windows has one kernel
