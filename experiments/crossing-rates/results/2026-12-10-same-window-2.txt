@@ -1,0 +1,35 @@
+# same-2, 2026-12-10: repeat of same-1 that counts the trace's system calls over exactly the counter's window.
+# Conditions: orchestration session's "host quiet" at 07:01 (no compile, no GPU job, Discord reader not running, 11.4 GB free; other lanes writing only until the end was reported). A TickerTapeTallyBoard probe (small curl requests, about one per second) ran 07:02:34-07:04:07 by that lane's times: it overlapped the sampler's wait, not its counting window. Owner ran trace-admin.ps1 elevated, hands off for the minute. Scripts as at 928f501, unchanged.
+# Attempt 1 (about 07:10): REFUSED at the check step, "logman query -ets failed with exit code -2147020696" (0x80071068, Win32 4200, WMI GUID not found); nothing started, no part, ready or lock file; exit 3. Retried unchanged.
+# Trace: trace-admin.ps1 -Tag same-2 -Seconds 60 -MaxFileMB 4096 -Syscalls; tracing 07:11:13.793-07:12:13.930, bound reached: time; merged 400 MB; exit 0 (merged); afterwards neither of our sessions in logman query -ets.
+# Sampler: sample-counters.ps1 -Tag same-2 -WaitForTag same-2 -PreSeconds 2 -PostSeconds 2 -WaitTimeoutSeconds 1800, workload a placeholder that only waits (pwsh -NoProfile -Command Start-Sleep -Seconds 50), started 07:11:16.584, exit 0. Its 115.8 s of CPU include the 506 s wait; 10.0 s fell in the window.
+# Prediction written before the run: trace 30,000-130,000 calls/s over its whole span. Deciding condition, same window, counter / trace-in-window: 0.90-1.10 agree; < 0.90 the counter counts fewer; > 1.10 the trace counts fewer (report at once).
+# Window method (analysis only, no script change): the counter's window runs from the last snapshot at or before window_start to the first at or after window_end (S rows at sampler t=507.909 and 559.300, wall clock FILETIME 134413566763346545 and 134413567277251445, 51.390 s). Mapped to trace time two ways: (a) the placeholder's P-Start (pid 38368) at trace 3,851,199 us against its recorded creation FILETIME gives 3,614,065-55,004,555 us; (b) the trace's own start time from tracestats (06:11:12.7206327 UTC) gives 3,614,022-55,004,512 us. The two agree to 43 us, which checks the timestamp conversion only: the sampler records each snapshot's FILETIME just before it reads the System counters, so the window is aligned to the recorded snapshot starts and the delay until the read is not measured. The 10 ms shifts below are a sensitivity check, not an error bound. SysCall Enter rows were counted in (a).
+# xperf -a tracestats: 0 lost events, 0 lost buffers; span 63.67 s. Dump: xperf -o returned 262403 (seen as 3 by the shell) after 42 'signaled an Invalid Event' warnings, as on every earlier trace; meaning NOT verified.
+# Per-class completeness check (before deleting), xperf tracestats -detail against the dump: SysCall Enter 4,551,928 = 4,551,928 timestamped dump rows = analyzer; Thread CSwitch 702,525 = 702,525 timestamped dump rows; every FileIo request class the analyzer prices equals xperf's count (Create 36,904, Cleanup 32,285, Close 32,356, Read 5,693, Write 9,119, QueryInfo 31,876, FSCTL 8,770, DirEnum 6,770, DirNotify 485, SetInfo 345, Flush 64, Delete 59, Rename 28); DxgKrnl QueuePacket start 13,237+5,389+6,423 = 25,049 = analyzer; Present 1,177 = analyzer; CPU signal 8,047 = analyzer. Endpoints: first system-call entry at 3,012 us, last at 62,791,122 us, all events 63.66 s first to last, against the 63.67 s span. The separate count of dump lines without a timestamp, which the deletion procedure requires after a 262403 return, was not recorded (the 42 warnings and 182 malformed rows are not that count), so that part of the check is unverified for this run. The .etl, the dump, the CSV and the sampler's output files were deleted after this summary.
+
+== trace, whole machine (crossings.exe etw --machine)
+trace: 63.66 s from first to last event, 11397385 events, 112330 not decoded by xperf; malformed rows 182
+system calls                                  4551928      71499
+  into ntoskrnl.exe                           3025017      47515
+  into win32k.sys                             1526911      23984
+context switches in                            474804       7458
+scheduled CPU time, whole machine, idle excluded: 56.27 s
+
+== counter, whole machine (crossings.exe <csv> --machine)
+window: 51.39 s
+system calls (whole machine)            2841439        55291
+context switches (whole machine)         498360         9697
+lowest available memory in the window: 11647 MB (whole machine)
+sampler: 10.00 s CPU (19.5 % of one core), 1403 context switches
+
+== same window, system calls
+trace SysCall Enter rows in the counter's window   2854756      55550
+counter over the same window                       2841439      55291
+counter / trace                                    0.995
+window boundaries moved by 10 ms either way: 2856312 wider, 2853030 narrower (0.06 %)
+
+# Result: over the same 51.39 s the counter reads 0.995x the trace's system-call entries (55,291 against 55,550 per second): for system calls the instruments agree, by the condition written beforehand (0.90-1.10). The agreement covers system calls only. The trace rate over its whole span, 71,499/s, is inside the predicted 30,000-130,000/s. Against the trace's whole-span average the counter reads 55,291 / 71,499 = 0.773.
+# Outside the window the trace recorded 1,697,172 calls in 12.27 s, about 138,000/s in the two outer intervals combined; assigning them to activities would need a breakdown that was not saved. The placeholder's start (3,851,199 us) lies 237 ms inside the window, so it is not among them. Unequal windows are a plausible explanation for same-1's 0.80x, not a shown one: same-1 cannot be recounted, and build-sys-2 has no trace count over its counter window either, so the build-specific question stays open (review of 2026-12-10).
+# The counter's 3x reading against the morning idle trace on 2026-12-09 compares different minutes and activity; this run does not explain it.
+# Context switches: NOT compared. The counter's 498,360 (9,697/s over 51.39 s) and the trace's 474,804 switch-ins (7,458/s over 63.66 s) cover different windows, and the trace figure is the analyzer's 'context switches in' (switches onto a thread, idle thread excluded), while the dump held 702,525 CSwitch rows in all; which of these the counter's Context Switches/sec corresponds to is not established. Only the system calls were counted over the counter's window; the dump was deleted before a windowed CSwitch count was made, so the like-for-like comparison cannot be made from what was kept (added after the orchestration session's read, 2026-12-10).

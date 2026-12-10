@@ -382,8 +382,14 @@ window artefact. Then `same-1` at 17:50, sampler and trace in the same
 minute, owner hands off: counter 55,555/s against the trace's 69,561/s,
 over unequal windows, so the order during the overlap is not fixed;
 it rules out a 60,000/s undercount by the trace there, not a smaller
-one. The kernel's-space table with 5.75 M more calls is a sensitivity
-case, not a bound; the measured figures stand), then Meridian; before any further build repeat the
+one. Then `same-2` on 2026-12-10 07:11, the trace counted over the
+counter's own window on the idle machine: counter 0.995× the trace
+(0.773× against its whole-span average), so the instruments agree on
+system calls in that idle minute; context switches not compared; unequal
+windows are a plausible, not shown, explanation for `same-1`, and the
+build-specific question stays open, as no build has a trace count over
+its counter window. The kernel's-space table with 5.75 M more calls is a
+sensitivity case, not a bound; the measured figures stand), then Meridian; before any further build repeat the
 analyzer must split the tree's counts and CPU at the root's exit
 ([planned runs](experiments/crossing-rates/README.md#planned-runs-proposed)).*
 

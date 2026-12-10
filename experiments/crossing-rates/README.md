@@ -1099,6 +1099,39 @@ rates are still not compared across runs; the counter ratio above is the
 like-for-like one ([idle results](results/2026-12-09-idle-baseline.txt),
 [same-minute results](results/2026-12-09-same-window.txt)).
 
+**Same window (`same-2`, 2026-12-10 07:11, the repeat).** Same setup as
+`same-1` on an idle machine, scripts unchanged; the analysis counted the
+trace's system-call entries over the counter's 51.39 s. The window is
+aligned to the recorded snapshot starts: the sampler takes each
+snapshot's wall-clock time just before it reads the System counters, so
+the delay until the counters were actually read is not measured. That
+time was mapped into trace time through the placeholder's process start
+and, separately, through the trace's own start time; the two mappings
+agree to 43 µs, which checks the conversion only. As a sensitivity check,
+moving either boundary by 10 ms changes the trace count by 0.06 %. Two
+ratios for this run: counter over the trace's whole-span average,
+55,291 / 71,499 = **0.773**; counter over the trace's count in the same
+window, 2,841,439 / 2,854,756 = **0.995**, which by the condition written
+beforehand (0.90–1.10) means the two instruments agree on system calls,
+in this idle minute. Context switches were not compared (different
+windows and definitions; the dump was deleted before a windowed count).
+Outside the window the trace recorded about 138,000 calls/s in the two
+outer intervals combined; which activities made them would need a
+breakdown that was not saved (the placeholder started 237 ms *inside*
+the window, so it is not among them). Unequal windows are therefore a
+plausible explanation for `same-1`'s 0.80×, not a shown one: neither
+`same-1` nor the build with system calls (`build-sys-2`) has a trace
+count over its counter window, and both traces are deleted. The
+build-specific question stays open, and with it the sensitivity case of
+5.75 M extra calls attributed to the build's process tree. Completeness
+check before deletion: 0 lost events; system calls, context switches,
+every priced file class and the DxgKrnl queue, present and signal classes
+equal xperf's own counts exactly; the separate count of dump lines
+without a timestamp, which the deletion procedure requires after a
+262403 return, was not recorded, so that part of the check is
+unverified for this run; xperf's 262403 return remains unexplained
+([results](results/2026-12-10-same-window-2.txt)).
+
 **The failed scaling assumption.** The prediction of 15–22 M system calls
 assumed the build's untraced last 39 % on 2026-12-08 made calls at about
 the rate of its first 61 %. The whole build made 13.44 M, only 0.5 M more
@@ -1241,6 +1274,14 @@ the traced ones also need the owner at an elevated shell.
      trace's whole-machine count, the two instruments count differently,
      and which one prices a crossing needs a separate check before the
      kernel's-space figures can stand.
+  3. *Done 2026-12-10 07:11 as `same-2`:* trace counted over the
+     counter's own window, idle machine; counter 0.995× the trace in
+     the same window (0.773× against the trace's whole-span average):
+     the instruments agree on system calls in this run; context switches
+     not compared. The build-specific question stays open (see the
+     same-window paragraph). A repeat records wall-clock time on both
+     sides of each System read, saves a windowed context-switch count and
+     the count of dump lines without a timestamp before deletion.
 - **Before any further build repeat:** the analyzer saves the tree's
   calls, file events and scheduled CPU within the root's lifetime and,
   apart, after it (owner's review of 2026-12-09), and the whole machine's
