@@ -250,6 +250,8 @@ deleted once the aggregates are checked. `crossings.exe` filters to the
 measured tree before it prints; without `--top` the only names it prints
 are image names inside that tree, and with `--top` it prints the image
 names of the busiest other programs too (as in the desktop-load results).
+The profile report also prints module basenames and the names of the other
+processes that accounted for the most waiting in the measured tree.
 Only its output goes to [`results/`](results/): counts, times and
 executable names, no file paths, no user name and, since 2026-12-08, no
 process ids.
@@ -954,6 +956,22 @@ nothing is then one that never reached the script. The interruption path
 was tested with a real Ctrl+C in test-8 and test-9, above, and by test 41
 of `trace-admin.tests.ps1` without administrator rights.
 
+**Test 41 fails since 2026-12-10, cause unknown.** On 2026-12-10, about
+08:00, test 41 failed in the working tree:
+`FAIL 41. real Ctrl+C: interrupted before the wait ended  exit , 26,9 s`
+and `FAIL 41. real Ctrl+C: last line names the interruption, exit 5  exit ;
+last 'test wait: 30 s'; stderr ` (empty), while its harness check passed
+(`41. harness: child reached the wait and Ctrl+C was sent`): the Ctrl+C
+was sent and the child, waiting 30 s, had not ended at the test's 28 s
+limit. As a control, the committed script and tests (HEAD `14b481a`), in
+a separate folder, failed the same two checks the same way (26.7 s). On
+2026-12-08 and 2026-12-09 the test passed; pwsh is the same 7.7.0
+(installed 2026-11-18). The failure is therefore not caused by the
+`-CpuSamples` change made that day; what changed on the machine is not
+known. The test was not rerun to get a pass. Until it is explained, exit
+5 on interruption rests on the owner's elevated test-9 of 2026-12-08, not
+on a passing harness test.
+
 ### Elevated tests ended 2026-12-08
 
 The owner ended the elevated test
@@ -1286,7 +1304,11 @@ the traced ones also need the owner at an elevated shell.
   calls, file events and scheduled CPU within the root's lifetime and,
   apart, after it (owner's review of 2026-12-09), and the whole machine's
   system calls inside the sampler's window, so the trace and sampler
-  figures can be put on the same window. Not built yet.
+  figures can be put on the same window. Use `--root-start PID SAMPLER_PID
+  --root-lifetime` for the split and `--counter-window <sampler.csv>` for
+  the aligned counts. The split uses the analyzer's existing file event
+  groups and skips the split when the root's end is missing. Profile
+  dumps with a selected root also request the split automatically.
 - **The build traces again** (to put to the owner; plan corrected after
   the third review of 2026-12-08, which found the earlier one, system
   calls "in windows that overlap", impossible: Windows has one kernel

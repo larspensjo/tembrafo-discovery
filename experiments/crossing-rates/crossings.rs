@@ -8,7 +8,8 @@
 //! A window whose workload failed or did not end, whose sampler did not
 //! finish, or whose trace ended under the workload is refused unless
 //! --allow-flagged is given; then each reason is printed as FLAGGED.
-//!        crossings etw <xperf-dump.csv> (--machine | --root-start PID SAMPLER_PID | --root-name NAME) [--top N]
+//!        crossings etw <xperf-dump.csv> (--machine | --root-start PID SAMPLER_PID | --root-name NAME) [--top N] [--root-lifetime] [--counter-window CSV [--allow-flagged]]
+//! A flagged sampler run is refused as a counter window on the same terms.
 //! The second form reads the dump `xperf -i x.etl -o x.csv` writes (etw.rs).
 //! --root-start selects the one process with that pid that the sampler
 //! (the CSV's sampler_pid) started inside the trace; --root-name selects
@@ -17,10 +18,11 @@
 //! --machine measures no tree: only the whole-machine rows and the sampler.
 //!
 //! Everything printed is an aggregate over the measured tree, over the
-//! sampler itself, or over the whole machine. Without --top, the only names
-//! printed are the image names of processes inside the measured tree.
+//! sampler itself, or over the whole machine. Profile reports also name
+//! modules and the processes that readied threads.
 
 mod etw;
+mod profile;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -503,10 +505,17 @@ fn report(t: &Totals) {
 }
 
 fn etw_main(args: &[String]) -> Result<(), String> {
-    let path = args.first().ok_or("usage: crossings etw <xperf-dump.csv> (--machine | --root-start PID SAMPLER_PID | --root-name NAME) [--top N]")?;
+    let path = args.first().ok_or("usage: crossings etw <xperf-dump.csv> (--machine | --root-start PID SAMPLER_PID | --root-name NAME) [--top N] [--root-lifetime] [--counter-window CSV [--allow-flagged]]")?;
+    let counter = args.iter().position(|a| a == "--counter-window").map(|i| {
+        let path = args.get(i + 1).ok_or("--counter-window needs a sampler CSV")?;
+        let csv = fs::read_to_string(path).map_err(|e| format!("cannot read the sampler CSV: {e}"))?;
+        profile::CounterWindow::from_csv(&csv, args.iter().any(|a| a == "--allow-flagged"))
+    }).transpose().map_err(|e| format!("counter window unavailable: {e}"))?;
+    let mut profile = profile::Profile::new(args.iter().any(|a| a == "--root-lifetime"), counter);
     let file = fs::File::open(path).map_err(|e| format!("cannot open the dump: {}", e))?;
-    let (_, c) = etw::read(std::io::BufReader::with_capacity(1 << 20, file))?;
+    let (_, c) = etw::read_observed(std::io::BufReader::with_capacity(1 << 20, file), &mut profile)?;
     let mut root = None;
+    let mut named_root = None;
     let set = match args.get(1).map(String::as_str) {
         Some("--machine") => None,
         Some("--root-start") => {
@@ -520,6 +529,7 @@ fn etw_main(args: &[String]) -> Result<(), String> {
             if roots.is_empty() {
                 return Err("no process of that name in the trace".into());
             }
+            if roots.len() == 1 { named_root = roots.first().copied(); }
             Some(etw::tree(&c, &roots))
         }
         _ => return Err("give --machine, --root-start PID SAMPLER_PID or --root-name NAME".into()),
@@ -530,16 +540,30 @@ fn etw_main(args: &[String]) -> Result<(), String> {
         println!();
         etw::report_top(&c, n);
     }
+    for line in profile.lines(&c, set.as_ref(), root.or(named_root)) {
+        println!("{line}");
+    }
+    for line in profile.window_lines(&c, set.as_ref())? {
+        println!("{line}");
+    }
     Ok(())
 }
 
-fn analyze(run: &Run, args: &[String]) -> Result<Totals, String> {
+/// The flags and notes of a run that may be analysed: refused when it is
+/// flagged unless `allow_flagged`. Shared by the counter CLI and the ETW
+/// counter window, so both refuse the same runs with the same words.
+fn checked_marks(run: &Run, allow_flagged: bool) -> Result<(Vec<String>, Vec<String>), String> {
     let reasons = flags(run);
-    if !reasons.is_empty() && !args.iter().any(|a| a == "--allow-flagged") {
+    if !reasons.is_empty() && !allow_flagged {
         return Err(format!("the window is flagged ({}); give --allow-flagged to analyse it anyway", reasons.join("; ")));
     }
+    Ok((reasons, notes(run)))
+}
+
+fn analyze(run: &Run, args: &[String]) -> Result<Totals, String> {
+    let (reasons, notes) = checked_marks(run, args.iter().any(|a| a == "--allow-flagged"))?;
     for reason in reasons { println!("FLAGGED: {}", reason); }
-    for note in notes(run) { println!("NOTE: {}", note); }
+    for note in notes { println!("NOTE: {}", note); }
     let rest: Vec<String> = args.iter().filter(|a| *a != "--allow-flagged").cloned().collect();
     let roots = roots_for(run, &rest)?;
     totals(run, &roots)

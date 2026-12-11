@@ -512,6 +512,27 @@ selected apps a research priority
 The work that gates the wall-less path comes first; on 2026-12-07 R25
 reported, the mitigation rows ran in the guest and on bare metal, and the
 crossing rates became the next step.
+
+**New question, 2026-12-10 (owner, through the orchestration session;
+planning only):** where does the traced discord-wrapper build's kernel and
+system time go: process creation and exit, file open, close and metadata,
+filter drivers and the scanner's process, memory management, the rest,
+set against user-mode CPU and wall time? Prompted by the owner's
+observation of about 15 years ago that the same server built in half the
+time on Ubuntu as on Windows. Cheaper crossings are modeled to save
+0.35–1.15 % of `build-sys-2`'s tree CPU (model estimates: file-event
+mapping, service placement and denominator vary; system call entries
+alone at the probe's 189.1 ns are 0.348 %), so a large factor would more
+likely come from the work behind the crossing, or from waiting (a
+synchronous scan blocks the build while the scanner's process does the
+work). The owner's review of 2026-12-11 led to analyzer fixes and a dated
+amendment of the predictions, before any run. Plan, predictions, refutation condition
+and run sheet: [kernel-time split](experiments/kernel-time-split/README.md).
+Needs a `-CpuSamples` switch in `trace-admin.ps1` and profile and stack
+parsing in the analyzer (both reviewed before any run), the worktree
+recreated, and the owner at an elevated shell for about 10 minutes.
+Scanner exclusions, Dev Drive, symbol downloads and the Linux build are
+the owner's decisions, listed as options.
 Next comes work on
 the three measured kinds of app: builds (cache and memory, then core
 use, which serves all three), games (GPU placement) and local inference. Each evaluation may reorder,

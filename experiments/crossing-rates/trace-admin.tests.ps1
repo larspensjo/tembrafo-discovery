@@ -24,6 +24,68 @@ function Check([string] $name, [bool] $ok, [string] $detail = '') {
     if ($ok) { "pass  $name" } else { "FAIL  $name  $detail"; $script:failed++ }
 }
 
+# Inspect the argument builder through the function-only harness. The stub
+# leaves every comparison red when testing against the old script.
+if (-not (Get-Command Get-KernelStartArguments -CommandType Function -ErrorAction SilentlyContinue)) {
+    function Get-KernelStartArguments([string] $Part, [int] $CapMB, [switch] $Syscalls, [switch] $CpuSamples) {}
+}
+$base = 'PROC_THREAD+LOADER+CSWITCH+DISK_IO+DISK_IO_INIT+FILE_IO+FILE_IO_INIT+VIRT_ALLOC'
+$tail = @('-f', $kpart, '-MaxFile', '2048', '-FileMode', 'Sequential', '-BufferSize', '1024', '-MinBuffers', '64', '-MaxBuffers', '512')
+foreach ($case in @(
+    @{ Name = 'default'; Flags = $base; Stack = @(); Switches = @{} }
+    @{ Name = '-Syscalls'; Flags = "$base+SYSCALL"; Stack = @(); Switches = @{ Syscalls = $true } }
+    @{ Name = '-CpuSamples'; Flags = "$base+PROFILE+DISPATCHER"; Stack = @('-stackwalk', 'Profile'); Switches = @{ CpuSamples = $true } }
+    @{ Name = '-CpuSamples -Syscalls'; Flags = "$base+SYSCALL+PROFILE+DISPATCHER"; Stack = @('-stackwalk', 'Profile'); Switches = @{ CpuSamples = $true; Syscalls = $true } }
+)) {
+    $switches = $case.Switches
+    $actual = @(Get-KernelStartArguments $kpart 2048 @switches | ForEach-Object { [string] $_ })
+    $expected = @('-on', $case.Flags) + $tail + $case.Stack
+    Check "kernel start $($case.Name): flags" ($actual.Count -gt 1 -and $actual[1] -ceq $case.Flags)
+    Check "kernel start $($case.Name): argument list" ((ConvertTo-Json -Compress -InputObject $actual) -ceq (ConvertTo-Json -Compress -InputObject $expected))
+}
+
+# $PROFILE is an automatic variable: a parameter or variable of that name in
+# the script would shadow it, and if a binding were ever missed it would be a
+# non-empty string, so true (orchestration session's read, 2026-12-10). The
+# script must declare and read nothing named Profile, in any case.
+$profileNames = @($ast.FindAll({
+    param($node)
+    ($node -is [System.Management.Automation.Language.VariableExpressionAst] -and $node.VariablePath.UserPath -ieq 'Profile') -or
+        ($node -is [System.Management.Automation.Language.CommandParameterAst] -and $node.ParameterName -ieq 'Profile')
+}, $true) | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Extent.Text)" })
+Check 'no parameter or variable named Profile in the script' ($profileNames.Count -eq 0) ($profileNames -join '; ')
+
+# Check the start block passed to the kernel session without running the script.
+$kernelSessions = @($ast.FindAll({
+    param($node)
+    $node -is [System.Management.Automation.Language.CommandAst] -and
+        $node.GetCommandName() -eq 'New-Session' -and
+        $node.CommandElements.Count -ge 5 -and
+        $node.CommandElements[1] -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+        $node.CommandElements[1].Value -eq 'NT Kernel Logger'
+}, $false))
+$usesKernelArgs = $false
+if ($kernelSessions.Count -eq 1) {
+    $start = $kernelSessions[0].CommandElements[4]
+    if ($start -is [System.Management.Automation.Language.ScriptBlockExpressionAst] -and
+        $null -ne $start.ScriptBlock.EndBlock -and $start.ScriptBlock.EndBlock.Statements.Count -eq 1) {
+        $pipeline = $start.ScriptBlock.EndBlock.Statements[0]
+        if ($pipeline -is [System.Management.Automation.Language.PipelineAst] -and $pipeline.PipelineElements.Count -eq 1) {
+            $command = $pipeline.PipelineElements[0]
+            if ($command -is [System.Management.Automation.Language.CommandAst] -and
+                $command.InvocationOperator -eq [System.Management.Automation.Language.TokenKind]::Ampersand -and
+                $command.CommandElements.Count -eq 2) {
+                $path, $arguments = $command.CommandElements
+                $usesKernelArgs = $path -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                    $path.VariablePath.UserPath -eq 'XperfPath' -and -not $path.Splatted -and
+                    $arguments -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                    $arguments.VariablePath.UserPath -eq 'kernelArgs' -and $arguments.Splatted
+            }
+        }
+    }
+}
+Check 'kernel session start calls xperf with the kernel argument array' $usesKernelArgs
+
 # A mocked logman. $global:Running maps a running session's name to the
 # output location logman shows for it ($null: no Output Location line);
 # $global:Raw maps a name to a whole detail answer instead; $global:Fail is

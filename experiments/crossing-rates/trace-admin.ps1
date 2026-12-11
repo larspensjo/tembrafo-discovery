@@ -5,6 +5,10 @@
 #   1. "NT Kernel Logger" (the kernel session): process and thread start and
 #      end, image loads, context switches, disk I/O, file I/O, virtual
 #      allocation, and with -Syscalls also every system call entry and exit.
+#      -CpuSamples adds PROFILE+DISPATCHER and -stackwalk Profile for
+#      experiments/kernel-time-split. Stack walking adds CPU per sample.
+#      A -CpuSamples run's figures do not replace crossing-rate figures.
+#      (Not named -Profile: $PROFILE is an automatic variable.)
 #   2. "crossings-gpu": the provider Microsoft-Windows-DxgKrnl with the
 #      keywords Base, Profiler, GPUScheduler, HardwareSchedulingLog and
 #      Present (0x0C008003), level 5.
@@ -190,7 +194,8 @@ param(
     [switch] $CheckOnly,
     [string] $XperfPath = 'C:\Program Files (x86)\Windows Kits\10\Windows Performance Toolkit\xperf.exe',
     [string] $TestSessionList,
-    [ValidateRange(0, 60)] [int] $TestWaitSeconds = 0
+    [ValidateRange(0, 60)] [int] $TestWaitSeconds = 0,
+    [switch] $CpuSamples
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -473,6 +478,14 @@ function Get-CapRefusal([int] $CapMB) {
 }
 function Get-SpaceNeedGB([int] $MinFreeGB, [int] $MaxFileMB) { $MinFreeGB + 4 * $MaxFileMB / 1024 }
 
+function Get-KernelStartArguments([string] $Part, [int] $CapMB, [switch] $Syscalls, [switch] $CpuSamples) {
+    $flags = 'PROC_THREAD+LOADER+CSWITCH+DISK_IO+DISK_IO_INIT+FILE_IO+FILE_IO_INIT+VIRT_ALLOC'
+    if ($Syscalls) { $flags += '+SYSCALL' }
+    if ($CpuSamples) { $flags += '+PROFILE+DISPATCHER' }
+    '-on', $flags, '-f', $Part, '-MaxFile', $CapMB, '-FileMode', 'Sequential', '-BufferSize', 1024, '-MinBuffers', 64, '-MaxBuffers', 512
+    if ($CpuSamples) { '-stackwalk', 'Profile' }
+}
+
 # ---------------------------------------------------------------------------
 # MAIN
 
@@ -485,8 +498,6 @@ function Get-SpaceNeedGB([int] $MinFreeGB, [int] $MaxFileMB) { $MinFreeGB + 4 * 
 try {
     $gpuSession = 'crossings-gpu'
     $gpuProvider = '802ec45a-1e99-4b83-9920-87c98277ba9d:0x0C008003:5'
-    $flags = 'PROC_THREAD+LOADER+CSWITCH+DISK_IO+DISK_IO_INIT+FILE_IO+FILE_IO_INIT+VIRT_ALLOC'
-    if ($Syscalls) { $flags += '+SYSCALL' }
     if (-not (Test-FileStart ([Environment]::GetCommandLineArgs()) $PSCommandPath ([Environment]::CurrentDirectory))) {
         Stop-Refused "start this script as its own process: pwsh -NoProfile -File trace-admin.ps1 ... (an interrupted run ends its process with exit 5, which would close an interactive shell). Nothing was started."
     }
@@ -536,12 +547,13 @@ try {
     if (-not ([Security.Principal.WindowsPrincipal]::new($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Stop-Refused 'this shell is not elevated' }
 
     $freeMemGB = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+    $kernelArgs = @(Get-KernelStartArguments $kpart $MaxFileMB -Syscalls:$Syscalls -CpuSamples:$CpuSamples)
     "checks passed: xperf $ver; {0:N1} GB free on {1}:; {2:N1} GB physical memory free; no kernel, crossings-gpu or WPR session running; elevated" -f $freeGB, $drive.Name, $freeMemGB
-    "kernel flags: $flags"
+    "kernel flags: $($kernelArgs[1])"
     "GPU provider: $gpuProvider"
     if ($CheckOnly) { 'CheckOnly: nothing started.'; $lock.Dispose(); Exit-Run 0 'checks only' }
 
-    $k = New-Session 'NT Kernel Logger' 'kernel' $kpart { & $XperfPath -on $flags -f $kpart -MaxFile $MaxFileMB -FileMode Sequential -BufferSize 1024 -MinBuffers 64 -MaxBuffers 512 } { & $XperfPath -stop }
+    $k = New-Session 'NT Kernel Logger' 'kernel' $kpart { & $XperfPath @kernelArgs } { & $XperfPath -stop }
     $g = New-Session $gpuSession 'GPU' $gpart { & $XperfPath -start $gpuSession -on $gpuProvider -f $gpart -MaxFile $MaxFileMB -FileMode Sequential -BufferSize 1024 -MinBuffers 16 -MaxBuffers 128 } { & $XperfPath -stop $gpuSession }
     $instructions = @(
         "If this window is closed before the end, the sessions keep running. In an elevated shell, check with"

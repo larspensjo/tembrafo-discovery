@@ -7,6 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::BufRead;
 
+use crate::profile::Profile;
+
 /// The event groups that are counted, with the dump's event names.
 pub const GROUPS: [(&str, &[&str]); 12] = [
     ("system calls", &["SysCallEnter", "SysClEnter"]),
@@ -143,6 +145,7 @@ pub struct Counts {
     /// only the module.
     pub syscall_module: BTreeMap<String, BTreeMap<usize, u64>>,
     pub events: u64,
+    stack_events: u64,
     pub unknown_events: u64,
     pub malformed_rows: u64,
     /// ended instance -> events of its pid after its P-End, before a new
@@ -197,9 +200,13 @@ impl Counts {
         self.current.insert(pid, self.insts.len() - 1);
         self.insts.len() - 1
     }
+
+    pub(crate) fn current_instance(&self, pid: u64) -> Option<usize> {
+        self.current.get(&pid).copied()
+    }
 }
 
-fn get<'a>(fields: &[&'a str], i: Option<usize>) -> Option<&'a str> {
+pub(crate) fn get<'a>(fields: &[&'a str], i: Option<usize>) -> Option<&'a str> {
     i.and_then(|i| fields.get(i)).map(|v| v.trim()).filter(|v| !v.is_empty())
 }
 
@@ -247,7 +254,12 @@ impl Columns {
     }
 }
 
+#[cfg(test)]
 pub fn read<R: BufRead>(input: R) -> Result<(Header, Counts), String> {
+    read_observed(input, &mut Profile::default())
+}
+
+pub fn read_observed<R: BufRead>(input: R, profile: &mut Profile) -> Result<(Header, Counts), String> {
     let mut header = Header::default();
     // xperf writes the dump in the system's ANSI code page, not UTF-8; the
     // fields used here are ASCII, so lines are decoded lossily.
@@ -279,14 +291,23 @@ pub fn read<R: BufRead>(input: R) -> Result<(Header, Counts), String> {
         .map(|name| (name.as_str(), Columns::for_event(&header, name))).collect();
     let undecoded = Columns { time: 1, ..Default::default() };
     let mut c = Counts::default();
+    profile.header(&header);
     c.oncpu_available = matches!(layouts.get("CSwitch"), Some(Ok(cols)) if cols.new_tid.is_some() && cols.old_tid.is_some());
     for line in lines {
         let line = line.map_err(|e| format!("cannot read the dump: {}", e))?;
         if line.trim().is_empty() { continue; }
         let f: Vec<&str> = line.split(',').collect();
         let ev = f[0].trim();
+        profile.raw(&c, ev, &f);
         let cols = match layouts.get(ev) {
             Some(Ok(cols)) => cols,
+            // A profile or image layout the header describes wrongly is
+            // refused in the profile report; rows it does not describe at
+            // all stay undecoded.
+            Some(Err(_)) if crate::profile::is_optional_event(ev) => {
+                c.malformed_rows += 1;
+                continue;
+            }
             Some(Err(error)) => return Err(error.clone()),
             None if ev == "CSwitch" || uses_process(ev, group_of(ev)) =>
                 return Err(format!("{} has no 'TimeStamp' column (no event layout)", ev)),
@@ -298,6 +319,7 @@ pub fn read<R: BufRead>(input: R) -> Result<(Header, Counts), String> {
             continue;
         };
         c.events += 1;
+        c.stack_events += u64::from(ev == "Stack");
         if c.first_us.is_none() {
             c.first_us = Some(ts);
         }
@@ -313,6 +335,9 @@ pub fn read<R: BufRead>(input: R) -> Result<(Header, Counts), String> {
             "P-Start" | "P-DCStart" => {
                 if let (Some((name, pid)), Some(ppid)) = (&process, parent) {
                     c.process_start(name, *pid, ppid, ts, ev == "P-DCStart");
+                    if ev == "P-Start" && *pid != 0 {
+                        profile.process_start(c.insts.len() - 1, &f);
+                    }
                 }
             }
             "P-End" => {
@@ -331,14 +356,19 @@ pub fn read<R: BufRead>(input: R) -> Result<(Header, Counts), String> {
                     if new != old && old != 0 && new != 0 {
                         *c.cswitch_cross.entry(k).or_insert(0) += 1;
                     }
+                    profile.switch_count(ts, new != 0, new != old && old != 0 && new != 0);
                     if c.oncpu_available {
                         let tid = |i| get(&f, i).and_then(|v| v.parse::<u64>().ok());
                         match (tid(cols.old_tid), tid(cols.new_tid)) {
                             (Some(ot), Some(nt)) => {
+                                profile.switch(&c, &f, ts, (old, ot), (new, k, nt));
                                 // The idle threads (pid 0) share tid 0 across CPUs: skipped.
                                 if old != 0 {
                                     match c.running.remove(&ot) {
-                                        Some((kk, t_in)) => *c.oncpu_us.entry(kk).or_insert(0) += ts.saturating_sub(t_in),
+                                        Some((kk, t_in)) => {
+                                            *c.oncpu_us.entry(kk).or_insert(0) += ts.saturating_sub(t_in);
+                                            profile.cpu(kk, t_in, ts);
+                                        }
                                         None => c.oncpu_out_without_in += 1,
                                     }
                                 }
@@ -362,6 +392,7 @@ pub fn read<R: BufRead>(input: R) -> Result<(Header, Counts), String> {
                 None => c.inst_of(u64::MAX, "(no process)"),
             };
             *c.by_inst.entry((g, k)).or_insert(0) += 1;
+            profile.group(g, k, ts, ev, function);
             if let Some(e) = c.insts[k].after_end_of {
                 *c.after_end.entry(e).or_insert(0) += 1;
             }
@@ -382,8 +413,10 @@ pub fn read<R: BufRead>(input: R) -> Result<(Header, Counts), String> {
     }
     for (_, (k, t_in)) in std::mem::take(&mut c.running) {
         *c.oncpu_us.entry(k).or_insert(0) += c.last_us.saturating_sub(t_in);
+        profile.cpu(k, t_in, c.last_us);
         c.oncpu_open_at_end += 1;
     }
+    profile.finish();
     Ok((header, c))
 }
 
@@ -488,6 +521,15 @@ fn root_line(c: &Counts, root: usize) -> String {
 
 /// Machine rates cover the full trace, including pre- and post-roll.
 pub fn report(c: &Counts, set: Option<&BTreeSet<usize>>, root: Option<usize>, syscall_ns: &[(&str, f64)], round_trip_ns: &[(&str, f64)]) {
+    report_to(c, set, root, syscall_ns, round_trip_ns, |line| println!("{line}"));
+}
+
+pub(crate) fn report_to(c: &Counts, set: Option<&BTreeSet<usize>>, root: Option<usize>, syscall_ns: &[(&str, f64)], round_trip_ns: &[(&str, f64)], mut emit: impl FnMut(String)) {
+    // The full legacy report can be captured by the fixture without a subprocess.
+    macro_rules! println {
+        () => { emit(String::new()) };
+        ($($args:tt)*) => { emit(format!($($args)*)) };
+    }
     let t0 = c.first_us.unwrap_or(0);
     let secs = (c.last_us - t0) as f64 / 1e6;
     let rel = |us: u64| (us - t0) as f64 / 1e6;
@@ -495,6 +537,9 @@ pub fn report(c: &Counts, set: Option<&BTreeSet<usize>>, root: Option<usize>, sy
     let all = |_p: usize| true;
     let idle = |p: usize| c.insts[p].pid != 0;
     println!("trace: {:.2} s from first to last event (the machine-rate denominator), {} events, {} not decoded by xperf", secs, c.events, c.unknown_events);
+    if c.stack_events > 0 {
+        println!("headline event count and span include {} Stack frame rows", c.stack_events);
+    }
     println!("malformed event rows: {}", c.malformed_rows);
     let mut tree_secs = secs;
     if let Some(s) = set {
@@ -518,12 +563,12 @@ pub fn report(c: &Counts, set: Option<&BTreeSet<usize>>, root: Option<usize>, sy
     let all_g = |g: usize| c.by_inst.iter().filter(|((gg, _), _)| *gg == g).map(|(_, v)| *v).sum::<u64>();
     println!();
     println!("{:<40} {:>12} {:>10} {:>14} {:>10}", "events", "tree", "tree /s", "whole machine", "machine /s");
-    let row = |name: &str, t: u64, a: u64| {
+    let row = |emit: &mut dyn FnMut(String), name: &str, t: u64, a: u64| {
         let ts = if set.is_some() { format!("{:>12} {:>10.0}", t, t as f64 / tree_secs) } else { format!("{:>12} {:>10}", "-", "-") };
-        println!("{:<40} {} {:>14} {:>10.0}", name, ts, a, a as f64 / secs);
+        emit(format!("{:<40} {} {:>14} {:>10.0}", name, ts, a, a as f64 / secs));
     };
-    row("context switches in (observation)", sum(&c.cswitch_in, &in_tree), sum(&c.cswitch_in, &idle));
-    row("  of them from another process", sum(&c.cswitch_cross, &in_tree), sum(&c.cswitch_cross, &all));
+    row(&mut emit, "context switches in (observation)", sum(&c.cswitch_in, &in_tree), sum(&c.cswitch_in, &idle));
+    row(&mut emit, "  of them from another process", sum(&c.cswitch_cross, &in_tree), sum(&c.cswitch_cross, &all));
     let tree_cpu_s = set.and_then(|s| oncpu_us(c, s)).map(|us| us as f64 / 1e6);
     if c.oncpu_available {
         let machine = sum(&c.oncpu_us, &idle) as f64 / 1e6;
@@ -539,17 +584,17 @@ pub fn report(c: &Counts, set: Option<&BTreeSet<usize>>, root: Option<usize>, sy
             println!("{:<40} {:>12}", name, "not traced");
             continue;
         }
-        row(name, tree_g(g), all_g(g));
+        row(&mut emit, name, tree_g(g), all_g(g));
         if is_file_group(g) {
             let mut ops: Vec<(&String, u64, u64)> = c.file_ops.iter().filter(|(op, _)| group_of(&format!("FileIo{}", op)) == Some(g)).map(|(op, m)| (op, sum(m, &in_tree), sum(m, &all))).collect();
             ops.sort_by(|a, b| b.2.cmp(&a.2));
             for (op, t, a) in ops {
-                row(&format!("  {}", op), t, a);
+                row(&mut emit, &format!("  {}", op), t, a);
             }
         }
     }
     for (m, per) in &c.syscall_module {
-        row(&format!("  system calls into {}", m), sum(per, &in_tree), sum(per, &all));
+        row(&mut emit, &format!("  system calls into {}", m), sum(per, &in_tree), sum(per, &all));
     }
     let pick = |g: usize| if set.is_some() { tree_g(g) } else { all_g(g) };
     let (scope, den) = if set.is_some() { ("tree", tree_secs) } else { ("whole machine", secs) };
@@ -627,6 +672,45 @@ SysCallExit, 81, game.exe (100), 7, 0
 SysCallEnter, 82, helper.exe (101), 9, 0xfffff80000000020, win32k.sys!\"Unknown\"
 SysCallEnter, 83, other.exe (200), 8, 0xfffff80000000010, ntoskrnl.exe!\"Unknown\"
 ";
+
+    #[test]
+    fn default_report_stays_identical_for_the_existing_dump() {
+        let (_, c) = read(DUMP.as_bytes()).unwrap();
+        let mut lines = Vec::new();
+        report_to(&c, None, None, &[], &[], |line| lines.push(line));
+        let mut expected = vec![
+            "trace: 0.00 s from first to last event (the machine-rate denominator), 19 events, 0 not decoded by xperf".into(),
+            "malformed event rows: 0".into(),
+            "whole machine: 2 rundown processes with an unresolved creator; 0 counted events after their process ended; 0 counted events without a process".into(),
+            String::new(),
+            format!("{:<40} {:>12} {:>10} {:>14} {:>10}", "events", "tree", "tree /s", "whole machine", "machine /s"),
+        ];
+        let row = |name, count, rate| format!("{:<40} {:>12} {:>10} {:>14} {:>10}", name, "-", "-", count, rate);
+        expected.push(row("context switches in (observation)", 3, 41096));
+        expected.push(row("  of them from another process", 2, 27397));
+        expected.push("scheduled CPU time from context switches (each thread's switch-in to its switch-out): tree -; whole machine, idle excluded, 0.00 s".into());
+        expected.push("  switch-outs without a switch-in in the trace (ran from before it; time before the first event not counted): 1; second switch-ins without a switch-out (earlier interval dropped): 1; threads on a CPU at the last event (counted up to it): 1".into());
+        for (name, count, rate) in [
+            ("system calls", 3, 41096), ("file requests (unvalidated list)", 2, 27397),
+            ("  Read", 2, 27397), ("disk I/O", 0, 0), ("virtual memory", 0, 0),
+            ("processes and threads started", 1, 13699), ("DxgKrnl QueuePacket start events", 2, 27397),
+            ("DxgKrnl Present events", 1, 13699), ("DxgKrnl CPU signal events", 0, 0),
+            ("DxgKrnl profiler entries (nested)", 2, 27397), ("file handle cleanup and close", 0, 0),
+            ("file name and rundown records", 0, 0), ("file events, unclassified", 0, 0),
+            ("  system calls into ntoskrnl.exe", 2, 27397), ("  system calls into win32k.sys", 1, 13699),
+        ] { expected.push(row(name, count, rate)); }
+        expected.push(String::new());
+        expected.push("illustrative prices (whole machine; each event priced as one crossing at the boundary probe's bare-metal means; not a model of a service):".into());
+        for (name, count, rate, what) in [
+            ("system call entries", 3, 41096, "system call"),
+            ("file requests (unvalidated list)", 2, 27397, "round trip"),
+            ("file cleanup and close", 0, 0, "round trip"),
+            ("DxgKrnl queue, present, signal events", 3, 41096, "round trip"),
+        ] { expected.push(format!("  {name:<40} {count} ({rate}/s) x {what}: ")); }
+        expected.push("per Present event (1 events, 13698.6/s; not yet validated as frames): 3.0 system calls, 2.0 QueuePacket events, 2.0 file requests".into());
+        assert_eq!(lines, expected);
+        assert!(crate::profile::fixture_lines(DUMP, false, false, None).is_empty());
+    }
 
     #[test]
     fn process_fields_parse_names_with_spaces_and_padded_pids() {
