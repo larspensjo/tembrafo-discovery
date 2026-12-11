@@ -631,3 +631,39 @@ fn a_bad_image_layout_leaves_the_sample_counts() {
     has(&lines, "SampledProfile tree: 2 kernel, 1 user");
     assert!(!lines.iter().any(|line| line.contains("(exclusive)") || line.contains("(inclusive)")));
 }
+
+// The 30 s test trace of 2026-12-11 (prof-test-1) settled two layouts the
+// fixtures had assumed differently: image events carry BaseAddr and EndAddr
+// (no size), and ReadyThread marks a ready from a DPC in an InDPC column.
+#[test]
+fn image_events_with_base_and_end_addresses_map_modules() {
+    let real = "I-DCStart,TimeStamp,Process Name ( PID),BaseAddr,EndAddr,Checksum,TimeDateStamp,DefaultBase,FileName,Relocated,NT FileName";
+    let dump = PROFILE.replace("ImageLoad,TimeStamp,Process Name ( PID),ImageBase,ImageSize,FileName", real)
+        .replace("ImageLoad,4,System (4),0xffff800000000000,0x1000,C:\\Windows\\ntoskrnl.exe",
+            "I-DCStart,4,Idle (0),0xffff800000000000,0xffff800000001000,0x1,0x2,0x0,\"C:\\WINDOWS\\system32\\ntoskrnl.exe\",,\"\\SystemRoot\\system32\\ntoskrnl.exe\"")
+        .replace("ImageLoad,5,System (4),0xffff800000001000,0x1000,filter.sys",
+            "I-DCStart,5,Idle (0),0xffff800000001000,0xffff800000002000,0x1,0x2,0x0,\"filter.sys\",,\"filter.sys\"")
+        .replace("ImageLoad,6,child.exe (11),0x1000,0x1000,C:\\build\\child.exe",
+            "I-DCStart,6,child.exe (11),0x1000,0x2000,0x1,0x2,0x1000,\"C:\\build\\child.exe\",,\"child.exe\"");
+    assert!(!dump.contains("ImageLoad"), "{dump}");
+    // The last byte of the final image is in it; its end address is not
+    // (review of 2026-12-11: an end read as a size, or an extent one byte
+    // short, must fail here).
+    let dump = dump + "SampledProfile,20,7,0xffff800000001fff,child.exe (11)\n\
+        SampledProfile,21,7,0xffff800000002000,child.exe (11)\n";
+    let lines = fixture_lines(&dump, true, false, None);
+    has(&lines, "tree kernel IP (exclusive) filter.sys: 2 (50.0 %)");
+    has(&lines, "tree kernel IP (exclusive) (unmapped): 1 (25.0 %)");
+    has(&lines, "tree kernel IP (exclusive) ntoskrnl.exe: 1 (25.0 %)");
+    has(&lines, "tree kernel stack module (inclusive) filter.sys: 2 (100.0 %)");
+    has(&lines, "tree user stack module (inclusive) child.exe: 1 (50.0 %)");
+}
+
+#[test]
+fn an_in_dpc_column_marks_readies_from_a_dpc() {
+    let dump = WAIT.replace("Readying Context", "InDPC").replace(",7,DPC", ",7,InDPC");
+    let lines = fixture_lines(&dump, true, false, None);
+    has(&lines, "waits tree, readied by Idle/interrupt or DPC: 1 intervals, 1 us waiting, 4 us ready");
+    has(&lines, "waits tree, readied by MsMpEng.exe: 1 intervals, 5 us waiting, 5 us ready");
+    assert!(!lines.iter().any(|line| line.starts_with("wait attribution caveat")));
+}

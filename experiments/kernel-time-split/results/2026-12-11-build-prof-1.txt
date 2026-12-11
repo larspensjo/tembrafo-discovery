@@ -1,0 +1,74 @@
+# kernel-time-split, 2026-12-11: test trace prof-test-1 and build trace build-prof-1
+# Aggregates only. Trace, dump and sampler files are deleted once this record is committed.
+#
+# Host: AMD 16 logical processors, Windows 11 build 26300, xperf 10.0.26100.9457.
+# Host state (orchestration session, 07:56): Discord reader closed; no cargo,
+# rustc, QEMU or xperf; Windows Update servicing (TiWorker) had run until about
+# 07:45; other lanes holding. Present as background, not removed: the owner's
+# Chrome (52 processes), the Discord app, 4 idle Codex helper processes, 12
+# python processes. C: 168.7 GB free; 11.2-11.6 GB physical memory free.
+#
+# Order of work: the analyzer's two layout fixes (image events with BaseAddr and
+# EndAddr; the ReadyThread InDPC column) were made after seeing the test trace's
+# layout and before the build trace's data was read. Tests first (failing, then
+# passing; 66 tests); output on the 19 older dumps unchanged (654 invocations).
+
+== prof-test-1 (30 s, no workload, hands off)
+trace-admin -Tag prof-test-1 -Seconds 30 -CpuSamples: 08:03:25.851-08:03:56.062, bound: time, exit 0 (merged), 190 MB
+kernel flags: PROC_THREAD+LOADER+CSWITCH+DISK_IO+DISK_IO_INIT+FILE_IO+FILE_IO_INIT+VIRT_ALLOC+PROFILE+DISPATCHER; -stackwalk Profile
+tracestats: 33.71 s, 0 lost events, 0 lost buffers; dump returned 262403, 508 MB
+completeness (tracestats -detail against timestamped dump rows): Sampled Profile 32,460 = 32,460; CSwitch 480,652 = 480,652; ReadyThread 300,351 = 300,351.
+  Dump lines without a timestamp: 192 (189 "Error: Description for thread state (9)", 2 "Rundown complete checkpoint.", 1 "OS Version"). Timestamps 0-33,699,735 us (33.700 s) against the 33.71 s trace.
+layouts seen: SampledProfile (TimeStamp, Process Name ( PID), ThreadID, PrgrmCtr, CPU, ..., Count, SampledProfile type); every Count 1, every type Unbatched.
+  Stack (TimeStamp, ThreadID, No., Address, Image!Function), inline after its sample with the sample's timestamp: no -stacktimeshifting needed.
+  I-Start/I-End/I-DCStart/I-DCEnd with BaseAddr and EndAddr, no size. ReadyThread with Rdy TID and InDPC ("InDPC" or empty; 43 % of rows).
+  CSwitch OldState and Wait Reason; non-idle OldState "<out of range>" in 189 rows (0.04 %).
+samples: 32,460 in 33.7 s, none on the idle process (about 0.96 busy cores on average); MsMpEng.exe 2,392 (7.4 %).
+
+== build-prof-1 (discord-wrapper, cold release build)
+workload: cargo build --release --offline at 73554a4, worktree <lanes folder>\dw-kernel-build, empty CARGO_TARGET_DIR
+trace-admin -Tag build-prof-1 -Seconds 180 -MaxFileMB 8192 -CpuSamples: 08:10:58.880-08:13:58.923, bound: time, exit 0 (merged), 2,056 MB
+sampler: trace ready seen 08:10:59.645; cargo started 08:11:02.634; workload_exit 0; done mark present; no flags. Cargo: "Finished `release` profile [optimized] target(s) in 1m 45s".
+tracestats: 183.41 s, 0 lost events, 0 lost buffers; dump returned 262403, 9,055 MB
+completeness (tracestats -detail against timestamped dump rows): Sampled Profile 1,029,850 = 1,029,850; CSwitch 6,066,700 = 6,066,700; ReadyThread 3,533,665 = 3,533,665;
+  FileIo Create 1,517,903, Cleanup 953,002, Close 954,751, Read 112,481, Write 145,421, DirEnum 750,818, QueryInfo 329,616, FSCTL 72,265, SetInfo 6,038, Delete 1,584, Rename 367, Flush 294, DirNotify 405: each equal.
+  Dump lines without a timestamp: 487 (484 "Error: Description for thread state (9)", 2 "Rundown complete checkpoint.", 1 "OS Version"). Timestamps 0-183,391,911 us (183.392 s) against the 183.41 s trace.
+completeness, stacks, images, processes and threads (checked after the review of 2026-12-11, before deletion; dump rows with a timestamp against tracestats -detail):
+  build-prof-1: Stack Walk 1,209,394 = 1,209,394 dump stacks (Stack rows numbered 1; 27,339,104 further frame rows); Image Load 20,384 = I-Start, Unload 20,764 = I-End, Start Rundown 25,494 = I-DCStart, End Rundown 25,114 = I-DCEnd;
+    Process Create 656 = P-Start, Delete 663 = P-End, Start Rundown 464 = P-DCStart, End Rundown 457 = P-DCEnd, Zombie 20 = P-Zombie; Thread Create 8,264 = T-Start, Delete 8,300 = T-End, Start Rundown 7,970 = T-DCStart, End Rundown 7,958 = T-DCEnd
+  prof-test-1: Stack Walk 41,122 = 41,122; Image 2,341 / 2,348 / 25,406 / 25,399 each equal; Process 86 / 86 / 465 / 465 / 20 each equal; Thread 703 / 767 / 8,071 / 8,027 each equal
+analyzer: crossings etw <dump> --root-start <cargo pid> <sampler pid> --root-lifetime --counter-window <sampler csv>; malformed rows 1,029; 484 switch-outs with an undecodable state left out of the wait totals.
+
+-- tree and interval
+measured tree: 536 processes (build-script-build x17, build-script-main x1, cargo x1, cl x258, conhost x1, git x16, lib x12, link x40, rustc x188, rustup x1, vctip x1); 535 with a P-End
+root (rustup): P-Start 4.68 s, P-End 109.95 s into the trace: build interval 105.27 s (the "within root lifetime" figures below)
+tree scheduled CPU within the root lifetime: 768.23 s; after the root's end: 0.02 s
+file requests (unvalidated list) within the root lifetime: 2,591,354; cleanup and close 1,705,000
+
+-- sampled CPU within the root lifetime (1 sample = 1 ms of a busy CPU)
+tree: 765,847 samples (134,733 kernel, 631,114 user) = kernel 17.6 %; samples x 1 ms = 765.8 s against 768.2 s scheduled CPU
+MsMpEng.exe: 64,998 samples (7,211 kernel, 57,787 user) = 8.5 % of the tree's samples; whole trace 67,360; after the root's end 2,264
+tree samples without a stack: 290; unattached frame rows: 0
+whole trace, other classes: System 21,238 kernel; Idle 12,408 kernel (6,220 without a stack; the test trace had no Idle samples, unexplained); rest 162,980
+
+-- tree kernel modules within the root lifetime
+exclusive (sampled IP), of 134,733 kernel samples: ntoskrnl.exe 74.7 %, ntfs.sys 10.7 %, fltmgr.sys 8.6 %, wdfilter.sys 1.1 %, nvlddmkm.sys 1.0 %, luafv.sys 0.8 %, bindflt.sys 0.6 %, cldflt.sys 0.5 %, wof.sys 0.5 %, fileinfo.sys 0.4 %, unmapped 0.1 %
+inclusive (on the stack), of 134,477 kernel samples with a stack; each sample counts once per module, so the figures overlap:
+  ntoskrnl.exe 98.1 %, fltmgr.sys 65.2 %, ntfs.sys 24.2 %, luafv.sys 17.1 %, wof.sys 6.7 %, bindflt.sys 6.0 %, fileinfo.sys 4.0 %, wdfilter.sys 3.8 %, bfs.sys 2.1 %, nvlddmkm.sys 1.5 %, cldflt.sys 1.4 %, every other module under 1 %
+tree user modules, inclusive, of 765,557 samples with a stack: rustc_driver 69.3 %, cl.exe 17.8 %, c1.dll 16.8 %, c2.dll 9.9 %, ucrtbase.dll 11.1 %, link.exe 0.7 %
+
+-- tree waits within the root lifetime (summed over threads, not wall time)
+1,667,083 completed waits: 7,874.45 s waiting, 50.22 s ready; summed thread time = 768.23 + 7,874.45 + 50.22 = 8,692.90 s
+(summed thread time here = scheduled CPU plus the waiting and ready parts of completed waits; the ready time of preempted threads, waits open at either trace end and the 484 undecodable switch-outs are not in it)
+waiting time by readying process: tree 5,318.13 s (61.2 % of summed thread time; 1,621,837 waits), System 1,194.54 s (13.7 %; 660 waits), Idle/interrupt or DPC (DPC-marked readies and readies by pid 0, not split) 1,177.18 s (13.5 %; 15,867), rest 145.84 s (1.7 %; 19,895, of it 135.65 s from processes named Unknown), MsMpEng.exe 38.75 s (0.45 %; 8,824 waits, 3.56 s ready)
+wait reasons, waiting time: WrQueue 3,866.58 s, UserRequest 2,399.39 s, WrAlertByThreadId 1,330.35 s, WrResource 115.06 s (1,508,645 waits), DelayExecution 113.74 s, Executive 47.78 s, others under 1 s each
+
+-- the counter window (sampler snapshots, aligned through the workload's P-Start): 4.466-111.554 s in the trace
+whole machine samples 977,540 (213,827 kernel); tree 765,848; MsMpEng.exe 65,151; System 18,245; Idle 8,016; rest 120,280
+sampler (crossings --workload): window 107.09 s; tree 341 processes; tree CPU 625.33 s
+
+-- against build-2 (2026-12-09, same commit, same flags without PROFILE+DISPATCHER; its figures from crossing-rates results/2026-12-09-build-traces.txt)
+root interval 105.27 s against 95.03 s (99.67 - 4.64): 10.8 % longer
+whole-tree scheduled CPU in each trace 768.25 s (768.23 within + 0.02 after the root) against 725.71 s: 5.9 % more
+sampler tree CPU 625.33 s against 592.47 s: 5.5 % more
+One run each, so this mixes the observer effect of stack sampling with run-to-run spread.

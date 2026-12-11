@@ -305,11 +305,19 @@ struct Wait {
     end: u64,
 }
 
+/// How an image row gives its extent: a size, or an end address (the
+/// layout of the test trace of 2026-12-11: `BaseAddr`, `EndAddr`).
+#[derive(Clone, Copy)]
+enum Extent {
+    Size(usize),
+    End(usize),
+}
+
 struct ImageColumns {
     time: usize,
     process: usize,
     base: usize,
-    load: Option<(usize, usize)>, // size, file name
+    load: Option<(Extent, usize)>, // extent, file name
 }
 
 #[derive(Clone, Copy)]
@@ -404,7 +412,8 @@ impl Profile {
                 Err(e) => { self.errors.insert(e); }
             }
         }
-        match column(header, READY, &["Readying Context"]) {
+        // The test trace of 2026-12-11 has `InDPC`: "InDPC" or empty.
+        match column(header, READY, &["Readying Context", "InDPC"]) {
             Ok(context) => self.layouts.ready_context = context,
             Err(e) => { self.errors.insert(e); }
         }
@@ -415,13 +424,16 @@ impl Profile {
                 let columns = (|| {
                     let time = required(header, event, &["TimeStamp"])?;
                     let process = required(header, event, &[PROCESS])?;
-                    let base = required(header, event, &["ImageBase", "BaseAddress"])?;
+                    let base = required(header, event, &["ImageBase", "BaseAddress", "BaseAddr"])?;
                     // I-DCStart and I-DCEnd are assumed to be snapshots of loaded images.
                     let load = if event.ends_with("Unload") || event == "I-End" {
                         None
                     } else {
-                        Some((required(header, event, &["ImageSize", "Size"])?,
-                            required(header, event, &["FileName", "ImageFileName", "Image Name"])?))
+                        let extent = match column(header, event, &["ImageSize", "Size"])? {
+                            Some(size) => Extent::Size(size),
+                            None => Extent::End(required(header, event, &["EndAddr", "EndAddress", "ImageSize"])?),
+                        };
+                        Some((extent, required(header, event, &["FileName", "ImageFileName", "Image Name"])?))
                     };
                     Ok(ImageColumns { time, process, base, load })
                 })();
@@ -599,8 +611,11 @@ impl Profile {
             let ts = number(f, columns.time)?;
             let base = number(f, columns.base)?;
             let loaded = match columns.load {
-                Some((size, name)) => {
-                    let size = number(f, size)?;
+                Some((extent, name)) => {
+                    let size = match extent {
+                        Extent::Size(size) => number(f, size)?,
+                        Extent::End(end) => number(f, end)?.checked_sub(base)?,
+                    };
                     if size == 0 { return None; }
                     Some((size, get(f, Some(name))?))
                 }
@@ -627,7 +642,7 @@ impl Profile {
         }
         let context = get(f, self.layouts.ready_context);
         let process = get(f, Some(process));
-        let interrupt = |name| matches!(name, "DPC" | "Interrupt" | "ISR");
+        let interrupt = |name| matches!(name, "DPC" | "InDPC" | "Interrupt" | "ISR");
         let readier = if context.is_some_and(interrupt) || process.is_some_and(interrupt) {
             Readier::Interrupt
         } else if let Some((name, pid)) = process.and_then(proc_field) {

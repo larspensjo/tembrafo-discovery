@@ -1,9 +1,9 @@
-# Where the build's kernel and system time goes (planned, not run)
+# Where the build's kernel and system time goes
 
-**Status, 2026-12-11.** The tool changes are in the working tree, with
-the fixes from the owner's review of 2026-12-11 and a dated amendment to
-the predictions (below them). The 30 s test trace and build trace are
-pending. The experiment covers crossing
+**Status, 2026-12-11.** Run: a 30 s test trace and one build trace with
+CPU samples and stacks; see [Results](#results-2026-12-11). The
+predictions and their dated amendment are unchanged since before the
+runs. The experiment covers crossing
 rates (R05, R06) and relates to R17 (which semantics account for most of
 the cost of running existing applications).
 
@@ -189,6 +189,84 @@ the original stays above for the record.
 
 The owner's time at the elevated shell: about 10 minutes in two sittings,
 plus the review of the tool changes.
+
+## Results, 2026-12-11
+
+One build trace with CPU samples and stacks (`build-prof-1`), after a 30 s
+test trace (`prof-test-1`). Both were complete. No events or buffers
+were lost, and each event class the analysis uses has as many dump rows as
+xperf's own count: sampled profiles, stack walks (stack starts in the
+dump), context switches, ready-thread events, image load, unload and
+rundown, process and thread start, end and rundown, and each priced file
+class. The stack, image, process and thread counts were checked after the
+review of 2026-12-11, before any trace was deleted. Aggregates,
+host state and the completeness check:
+[results/2026-12-11-build-prof-1.txt](results/2026-12-11-build-prof-1.txt).
+The analyzer's two layout fixes (image events with `BaseAddr` and
+`EndAddr`; the `InDPC` column of `ReadyThread`) were made after seeing the
+test trace's layout and before the build trace's data was read.
+
+Interval: the root's lifetime, 105.27 s. Within it the tree used 768.2 s
+of scheduled CPU and 765,847 samples (1 sample = 1 ms of a busy CPU; the
+two agree to 0.3 %).
+
+| Prediction (2026-12-10; how checked: amendment of 2026-12-11) | Measured | Verdict |
+| --- | --- | --- |
+| Kernel share of the tree's sampled CPU 8–25 % | 17.6 % (134,733 of 765,847) | within |
+| fltmgr.sys on the stack of the tree's kernel samples 10–40 % | 65.2 % | **refuted**, far above |
+| ntfs.sys, same measure, 10–35 % | 24.2 % | within |
+| MsMpEng.exe samples ÷ tree samples 2–15 % | 8.5 % (64,998) | within |
+| Tree waiting readied by MsMpEng.exe ÷ summed thread time 1–10 % (low confidence) | 0.45 % (38.75 s of 8,692.9 s; 8,824 waits); denominator as measured, see below | **refuted**, below |
+| 13.44 M × 189.1 ns ≈ 2.5 s under 10 % of the tree's kernel time | 2.5 s of about 135 s = 1.9 % | within |
+
+**"The cost is behind the crossing"** (refuted if tree kernel CPU ≤ 5 s):
+about 135 s, so not refuted. Read as the amendment says: this compares
+sampled kernel CPU with a model of the crossing, not with a measured
+entry and return.
+
+**The denominator as measured.** The amendment defined summed thread
+time as scheduled CPU plus all waiting and ready time. The analyzer
+counts only completed waits, each from a switch-out in the Waiting state
+to the next switch-in. So 8,692.9 s is scheduled CPU plus the waiting and
+ready parts of completed waits. It leaves out the ready time of preempted
+threads, waits still open at either end of the trace, and the 484
+switch-outs whose state was undecodable. The coverage gap is not
+measured. The verdict stands on this measured basis: the scanner's share
+of a larger denominator would only be smaller.
+
+**The figures that replace the rule-out test** (amendment item 3):
+kernel share 17.6 %; scanner 8.5 % of the tree's samples; the tree's
+summed thread time of 8,692.9 s (as measured) split by who ended the
+wait: the tree itself 61.2 %, System 13.7 % (660 waits, 1,194.5 s),
+Idle/interrupt or DPC 13.5 %, other processes 1.7 %, the scanner 0.45 %.
+The Idle/interrupt or DPC bucket holds readies marked as from a DPC and
+ordinary readies by the Idle process (pid 0). The totals do not split
+the two. On the scanner's
+direct part, small. On the rest, this run says nothing about wall time: no
+critical-path analysis was made. So this run does not rule out the kernel
+or the scanner as the source of a factor in wall time.
+
+**What the kernel time is.** Of the tree's kernel samples, 98 % have
+ntoskrnl.exe on the stack and 75 % are in it. The file-system path is
+large: fltmgr.sys (the filter manager) is on 65 % of the kernel stacks,
+ntfs.sys on 24 %, luafv.sys (UAC file virtualization) on 17 %, wof.sys
+and bindflt.sys on 6–7 % each. The scanner's own filter, WdFilter.sys, is
+on 3.8 %, and in the sampled IP 1.1 %. So about two thirds of the build's
+kernel CPU, about 11–12 % of its whole CPU, passes through the filter
+manager. Most of it is not attributed to the scanner's filter. What
+fltmgr.sys does in those samples needs symbols (not approved), so this
+is the module-level reading only.
+
+**Not explained, recorded:** the build trace has 12,408 samples on the
+Idle process (the test trace has none); 484 switch-outs with an
+undecodable wait state are left out of the wait totals.
+
+**Observer effect,** against `build-2` (2026-12-09: same commit, same
+flags without `PROFILE+DISPATCHER`). Root interval 105.27 s against
+95.03 s, 10.8 % longer. The whole tree's scheduled CPU in each trace is
+768.25 s against 725.71 s, 5.9 % more. The sampler's tree CPU is 625.33 s
+against 592.47 s, 5.5 % more. Each is one run, so this mixes stack
+sampling's cost with run-to-run spread.
 
 ## Tools
 

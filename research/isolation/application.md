@@ -706,6 +706,17 @@ passed only a gross truncation check. An idle baseline on the same day,
 at the trace level: about 29,000 system calls and 950 file requests per
 second machine-wide, 4.6 and 16.9 times below the build's full-trace
 averages. The game (Meridian) is not yet measured.
+*Local measurement, 2026-12-11:* the same build traced with CPU samples
+and stacks
+([kernel-time split](../../experiments/kernel-time-split/README.md#results-2026-12-11),
+one run) spent 17.6 % of its sampled CPU in the kernel, about 135 s. The
+priced crossing model (13.44 M × 189.1 ns ≈ 2.5 s) is 1.9 % of that, so
+most of the kernel time is the work behind the crossing, not the entry.
+The filter manager (fltmgr.sys) is on 65 % of the build's kernel stacks,
+about 11–12 % of all its CPU. The scanner's own filter is on 3.8 %, and
+waits the scanner ended are 0.45 % of the measured thread time. A
+comparison of model and sample, not a measured entry and return; wall
+time not analysed.
 
 ## Open questions for the next steps
 
