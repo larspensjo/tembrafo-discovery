@@ -474,6 +474,9 @@ and presentation is to be measured, not assumed.
 2. The [bare-metal mitigation verdict](research/security/application.md#mitigation-verdict-bare-metal).
 3. The [probe verdict](research/isolation/application.md#boundary-probe-r05-r06)
    and the [two-paths option](research/isolation/application.md#option-d-two-application-paths).
+4. Before Meridian, [record the owner's choice in the run plan](experiments/crossing-rates/README.md#planned-runs-proposed)
+   on the optional [slow-frame analysis](research/workstation-performance/application.md#one-addition-to-the-meridian-analysis).
+   Including it requires analyzer work and tests before capture.
 
 ### Host rules
 
@@ -603,9 +606,9 @@ the run, the owner confirms it and sets any threshold, as in the
   scheduling, lower background priority, reserved cores with and without
   sibling threads, and an added L3-thrashing neighbour. Verdict: reserved
   cores that hold the foreground tail within the owner's threshold make
-  core reservation a candidate mechanism. A tail that degrades on reserved
-  cores once the L3 neighbour runs makes cache and bandwidth control a
-  precondition.
+  core reservation a candidate mechanism. If the tail degrades on reserved
+  cores once the L3 neighbour runs, [check enforcement and compare cache
+  and bandwidth controls with fewer build workers](research/workstation-performance/application.md#cache-and-bandwidth-controls).
   [Scope, questions and leads](research/core-use/application.md)
 - **GPU placement experiment (I02, R23, R24).** Follow the
   [placement experiment](research/gpu/application.md#first-experiment) on the

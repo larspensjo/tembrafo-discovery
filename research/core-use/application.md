@@ -70,11 +70,10 @@ servers.
    under a background build comes from the shared L3 and memory bandwidth
    rather than from CPU time? Does a cache-heavy neighbour on its own cores
    still hurt a game's worst frames?
-3. **Cache and bandwidth control.** Does the 5800X3D expose cache
-   allocation or memory-bandwidth limits, as AMD's Platform Quality of
-   Service extensions do on server parts? If not, which indirect controls
-   remain, such as throttling a neighbour or choosing what runs at the
-   same time?
+3. **Cache and bandwidth control.** The [bare-metal Linux inventory](../../experiments/boundary-probe/results/2026-12-07-linux-check/resctrl.txt)
+   exposes L3 allocation and bandwidth limits on this 5800X3D. Do they
+   [take effect](../workstation-performance/application.md#cache-and-bandwidth-controls),
+   and do they beat reducing build parallelism at equal build progress?
 4. **Who chooses.** What can the app tell the OS (hints, quality-of-service
    classes, deadlines), and what must the OS observe itself? This repeats
    the hint-versus-control comparison of
@@ -110,9 +109,9 @@ time.
 Proposed verdict: if reserved cores hold the foreground tail within the
 owner's threshold while the build slows by less than the owner's limit,
 core reservation is a candidate mechanism for selected apps. If the tail
-degrades even on reserved cores once the L3 neighbour runs, cache and
-bandwidth control joins core assignment as a precondition. Then question 3
-decides whether this chip can provide it. The foreground workload could
+degrades even on reserved cores once the L3 neighbour runs, follow this
+Windows experiment with the [Linux enforcement checks and comparison](../workstation-performance/application.md#cache-and-bandwidth-controls)
+in question 3. The foreground workload could
 reuse the renderer harness of the
 [GPU placement experiment](../gpu/application.md#first-experiment).
 
@@ -133,7 +132,7 @@ enters a note.
   asymmetric cores; Windows CPU sets, Game Mode and EcoQoS; Intel Thread
   Director; AMD's 3D V-Cache driver for dual-complex parts.
 - Cache and bandwidth partitioning: Intel CAT and MBA; AMD Platform QoS
-  and whether any Ryzen desktop part supports it; studies of L3
+  enforcement on this Ryzen desktop CPU; studies of L3
   partitioning for latency-critical work, such as Heracles (ISCA 2015)
   and PARTIES (ASPLOS 2019).
 - Zen 3 performance counters for L3 misses and memory traffic, and whether

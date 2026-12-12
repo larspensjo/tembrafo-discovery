@@ -305,6 +305,11 @@ false or unset, and the files are kept. Delete this run's files only,
 never the whole folder: it can hold another tag's unprocessed trace, a
 sampler's CSV, or part files kept after a failed merge.
 
+For Meridian, check the [pre-capture choice](#planned-runs-proposed)
+before deleting the system-call trace and dump. If the owner included the
+slow-frame analysis, check its saved aggregate or documented inconclusive
+result too. The generic delete command cannot check that step.
+
 When the dump returned 262403, the trace is deleted only after a
 completeness check has passed and is written into the run's results
 file; then type `$dumpChecked = $true` and the delete line. The check
@@ -1468,6 +1473,20 @@ the traced ones also need the owner at an elevated shell.
   Meridian. It is a CMake/C++ build, not one of this lane's small `rustc`
   builds, so it needs the orchestration session's go, and it opens a
   window on the desktop, so it needs the owner at the machine.
+- **Before Meridian** (owner, 2026-12-12). The [slow-frame analysis](../../research/workstation-performance/application.md#one-addition-to-the-meridian-analysis)
+  is optional. Record the owner's choice before capture. If skipped,
+  record the omission and keep the original run below. The deleted
+  trace cannot be analyzed later.
+  - If included, first confirm the proposed slow and typical intervals,
+    minimum counts and rate ratio with the owner. Implement and test
+    per-thread call counts, calibrated present intervals and scheduled
+    CPU within each interval. The analyzer currently reports process
+    totals and averages only. Test known counts at interval boundaries,
+    split CPU spans, reused thread IDs, multiple streams, missing data
+    and all three verdicts. Verify the dump fields during calibration.
+  - Use only the trace with system calls for this comparison. Save and
+    check the grouped distributions, exclusions and verdict (including
+    reasons if inconclusive) before deleting the trace and dump.
 - **Meridian:** the owner starts it as usual. After it has loaded, in a
   steady scene: 60 s of counters, one 30 s trace without system calls and
   one with them. Frames are counted from the process's presents once the
