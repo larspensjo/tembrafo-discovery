@@ -1261,6 +1261,107 @@ above.
 **Tracing's cost**, as before not separable: the traced builds took 94
 and 88 s (cargo), the untraced ones of 2026-12-07 89–94 s.
 
+## File-event calibration (prepared 2026-12-11, not run)
+
+Option A of 2026-12-11, step 1, chosen by the owner through the
+orchestration session. **Question:** how many `FileIo` events of each
+kind, and how many system calls, does the kernel trace record per known
+file call? Every priced build row counts `FileIo` events as requests
+(`FILE_REQUESTS` in `etw.rs`), with `Cleanup` and `Close` apart, and
+offers three rows (all events, without `Close`, without `Cleanup` and
+`Close`) because which of them is a separate call was unknown.
+
+**Program:** [`file-calib.rs`](file-calib.rs), a single-file `rustc`
+build. `file-calib drive DIR N` prepares a scratch folder, copies itself
+to `DIR\bin\fc-<phase>.exe` once per phase and runs each copy in turn, so
+`crossings etw DUMP --root-name fc-<phase>.exe` counts each phase on its
+own with the existing analyzer. Phase `none` (first) and `none2` (last)
+make no file call: the start-and-exit baseline the others subtract, and
+a check that it stays constant. Untraced dry run on 2026-12-11 with
+N = 10,000 (free memory 11,315 MB): all ten phases about 5.5 s, of which
+`create-delete` 4.0 s, `dirlist` 0.6 s, `open-close` and `stat` 0.35 s
+each, the rest under 0.1 s; `flush` makes N/50 = 200 calls.
+
+**Predictions, written before any traced run** (per call, after
+subtracting the mean of `none` and `none2`; kinds not named: 0):
+
+| Phase | Call | `FileIo` per call | System calls per call |
+| --- | --- | --- | --- |
+| `open-close` | `CreateFileW`, `CloseHandle` | Create 1, Cleanup 1, Close 1 | 2 |
+| `dup-close` | `DuplicateHandle`, `CloseHandle` (not the last handle) | none | 2 |
+| `read` | `ReadFile` 4 KiB at offset 0, cached | Read 1 | 1 |
+| `write` | `WriteFile` 4 KiB at offset 0, no flush | Write 1 | 1 |
+| `stat` | `std::fs::metadata` | Create 1, QueryInfo 1–4, Cleanup 1, Close 1 | 3–7 |
+| `dirlist` | `std::fs::read_dir` to the end, 10 entries | Create 1, DirEnum 1–3, Cleanup 1, Close 1 | 3–6 |
+| `flush` | `WriteFile` + `FlushFileBuffers` | Write 1, Flush 1 | 2 |
+| `create-delete` | create, write 1 byte, close, `remove_file` | Create 2, Write 1, one of Delete/SetInfo 1, QueryInfo 0–2, Cleanup 2, Close 2 | 5–9 |
+
+**What would refute them, and what follows:**
+1. *Cleanup and Close.* If `open-close` gives Cleanup 1.00 ± 0.02 and
+   Close 1.00 ± 0.02 per call, one `CloseHandle` produces both events:
+   pricing them as two round trips counts one call twice, and the build
+   tables' "without `Cleanup` and `Close`" row is the one that prices
+   each call once. If Close is well below 1 in the caller's process
+   (for example charged to System when the file object is freed later),
+   that is recorded per phase, and the "without `Close`" row is the
+   closer one.
+2. *Cached reads and writes.* Read and Write each 1.00 ± 0.02 per call.
+   If either is near 0, cached reads or writes are not traced as `FileIo`
+   events, and the build's file counts are lower bounds for that kind.
+3. *Handle duplication.* `dup-close` at most 0.02 `FileIo` events per
+   call. If it is 1 or more, closing a non-last handle counts as a file
+   event, and the build's file rows overcount.
+4. *The other phases.* Each kind in its predicted range. A kind outside
+   it, or a kind not in the table, revises `FILE_REQUESTS` to the
+   measured kinds; the build rows are then re-priced from the saved
+   aggregates (analysis only, no new run).
+5. *System calls.* Outside the predicted range is recorded and does not
+   change the file-event mapping; it is the measured basis for "each
+   file round trip replacing one system call" in the replacement rule.
+
+**Validity conditions, also fixed beforehand:** 0 lost events and
+buffers; the completeness check of the Command section for system calls
+and file events; `none` and `none2` within 50 events of each other per
+kind (otherwise the baseline is unstable: recorded, and one repeat
+proposed); every phase's stdout line present with its call count. The
+tolerance ± 0.02 per call is ± 200 events at N = 10,000, about ten times
+any start-and-exit difference expected between two copies of one
+program.
+
+**Run sheet (needs the orchestration session's go, a quiet host and the
+Discord reader closed).** Window 1, normal shell, in this folder; it
+waits for the trace before it starts the program:
+
+```powershell
+$B = "$env:TEMP\crossings-build"; $D = "$env:TEMP\file-calib\fcal-1"
+rustc -O --edition 2021 file-calib.rs -o $B\file-calib.exe
+$f = pwsh -NoProfile -File sample-counters.ps1 -Tag fcal-1 -WaitForTag fcal-1 `
+    -WorkloadExe $B\file-calib.exe "-WorkloadArgs:drive $D 10000" | Select-Object -Last 1
+$sampleOk = $LASTEXITCODE -eq 0 -and $f
+```
+
+Window 2, the owner's elevated shell, in this folder, started after
+window 1 is waiting:
+
+```powershell
+pwsh -NoProfile -File trace-admin.ps1 -Tag fcal-1 -Seconds 30 -Syscalls -CheckOnly
+pwsh -NoProfile -File trace-admin.ps1 -Tag fcal-1 -Seconds 30 -Syscalls
+```
+
+Then, in window 1, no administrator rights: `tracestats`, the dump and
+the completeness check exactly as in the Command section with
+`$t = "$env:TEMP\crossing-rates\fcal-1"`, and per phase:
+
+```powershell
+foreach ($p in 'none','open-close','dup-close','read','write','stat','dirlist','flush','create-delete','none2') {
+    "== $p"; & $B\crossings.exe etw "$t.csv" --root-name "fc-$p.exe" }
+& $B\file-calib.exe clean $D
+```
+
+Only the per-phase counts by event kind, the stdout lines and the loss
+record go to `results/`; the trace, dump and sampler files are deleted by
+the guarded lines of the Command section.
+
 ## Planned runs (proposed)
 
 Each needs the orchestration session's go;
@@ -1355,6 +1456,8 @@ the traced ones also need the owner at an elevated shell.
   duplicate a handle, read, write and close a scratch file a known number
   of times under a short trace, and compare the `FileIo` event kinds per
   known call, so the request-event list rests on a measurement.
+  Prepared on 2026-12-11 with predictions and a run sheet
+  ([section](#file-event-calibration-prepared-2026-12-11-not-run)).
 - **GPU calibration** (design accepted in outline on 2026-12-08, not
   built): a windowed variant of the [Vulkan dispatch
   probe](../vulkan-dispatch/README.md) that runs a fixed number of

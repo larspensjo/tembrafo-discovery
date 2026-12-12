@@ -536,7 +536,14 @@ the waits it ended are 0.45 % of the measured thread time (predicted
 1–10 %, refuted). The crossing model is 1.9 % of the kernel time. Wall
 time is not analysed. The next steps are the owner's: a scanner
 exclusion or Dev Drive A/B, symbols for a function-level split inside
-fltmgr.sys, or the Linux build.
+fltmgr.sys, or the Linux build. At about 14:19 the owner chose option A
+through the orchestration session: Meridian's crossing rates, in three
+steps (file-event calibration, GPU calibration, the Meridian trace); the
+Dev Drive, symbols and the Linux build are not approved. Step 1 is
+prepared, not run: [`file-calib.rs`](experiments/crossing-rates/file-calib.rs),
+its predictions and its run sheet
+([section](experiments/crossing-rates/README.md#file-event-calibration-prepared-2026-12-11-not-run));
+the traced run needs the orchestration session's go and a quiet window.
 Next comes work on
 the three measured kinds of app: builds (cache and memory, then core
 use, which serves all three), games (GPU placement) and local inference. Each evaluation may reorder,
