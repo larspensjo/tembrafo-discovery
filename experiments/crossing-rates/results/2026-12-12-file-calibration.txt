@@ -1,0 +1,57 @@
+# File-event calibration, fcal-1, 2026-12-12 (R05, R06). Aggregates only; trace files kept until the owner's review.
+# Program file-calib.rs at 949819e, N = 10,000 (flush: 200 calls). Predictions: README, "File-event calibration", committed in 949819e before the run.
+# Trace: -Seconds 30 -Syscalls, 12:02:59.9-12:03:33.3 local by tracestats, 33.4 s. Program 12:03:06.3-12:03:12.0, wholly inside it, exit 0.
+# trace-admin.ps1 (owner's elevated shell, output read from a screenshot): -CheckOnly passed and ended "exit 0 (checks only)"; xperf 10.0.26100.9457, 175.8 GB free on C:, 14.8 GB physical memory free, no kernel, crossings-gpu or WPR session running.
+#   The run: kernel and GPU sessions each started with 0 and were confirmed writing this run's part file; tracing from 12:03:00.868; stopping at 12:03:30.924 after 30.1 s, bound reached: time;
+#   both sessions stopped and no longer listed; "every attempted session is accounted for"; merged file 416 MB (MiB); stop reason time; "trace-admin ended: exit 0 (merged)".
+#   tracestats' span (33.4 s) is longer than the 30.1 s between confirmation and stop: it includes the session starts and the stops.
+# Sampler: -WaitTimeoutSeconds 1500 instead of the run sheet's default 300 (waiting time only).
+# Host before the run: 15,423 MB free, 391 processes; Chrome, the Discord app and six idle codex processes open, Discord reader closed. Not an idle machine: 3,876,874 system calls machine-wide in the trace.
+
+== validity conditions
+lost events 0, lost buffers 0 (xperf tracestats)
+dump returned 262403; completeness, xperf tracestats -detail against timestamped dump rows, all equal:
+  SysCall Enter 3,876,874 | CSwitch 978,976 | Create 83,693 | Cleanup 78,249 | Close 72,683 | Read 16,271 | Write 45,204
+  SetInfo 4,655 | Delete 10,024 | Rename 10 | DirEnum 35,978 | Flush 242 | QueryInfo 66,754 | FSCTL 97,659 | DirNotify 257
+  QuerySecurity 715 | QueryEA 773 | DxgKrnl QueuePacket start 16,436 | Present 1,105 | CPU signal 5,549
+  dump lines without a timestamp, after the header: 1,754 (2 warnings, 2 blank, 1,750 other); header 213 lines
+  first and last timestamp 0 and 33.427 s of a 33.448 s trace; system-call entries from 0.013 to 32.627 s
+baseline none against none2: every file-event kind equal (condition: within 50); system calls 742 and 741
+all ten stdout lines present with their call counts
+analyzer against an independent recount of the dump within each process's lifetime: equal for every phase and kind
+the analyzer reports two processes per phase; the dump has one. The second holds only three VirtualAlloc events logged before the process start.
+
+== per phase: raw counts
+phase          calls  Create Cleanup  Close   Read  Write QueryInfo DirEnum  Flush Delete  FSCTL QuerySec QueryEA  system calls
+none               0      18      15     15      0      5        10       0      0      0      0       14       0           742
+open-close     10000   10018   10015  10015      0      5        10       0      0      0      1       14       1         50747
+dup-close      10000      19      16     16      0      5        10       0      0      0      0       14       0         20747
+read           10000      19      16     16  10000      5        10       0      0      0      0       14       0         10747
+write          10000      24      21     20      0  10005        11       4      0      0      0       16       0         10755
+stat           10000   10018   10015  10015      0      5     10010       0      0      0      0       14       0         70742
+dirlist        10000   10018   10015  10015      0      6        10   30000      0      0      0       14       0         80743
+flush            200      21      18     17      0    607        11       1    200      0      0       16       0          1152
+create-delete  10000   20020   20017  10017    785  10025     30010       1      0  10000  10000       16       0        290741
+none2              0      18      15     15      0      5        10       0      0      0      0       14       0           741
+
+== per call, baseline subtracted, against the committed predictions
+phase          file events per call                                                       verdict    system calls  predicted  verdict
+open-close     Create 1.00, Cleanup 1.00, Close 1.00                                       as predicted      5.00        2     outside
+dup-close      none (3 events in 10,000 calls)                                            as predicted      2.00        2     as predicted
+read           Read 1.00                                                                  as predicted      1.00        1     as predicted
+write          Write 1.00                                                                 as predicted      1.00        1     as predicted
+stat           Create 1.00, QueryInfo 1.00, Cleanup 1.00, Close 1.00                      as predicted      7.00      3-7     upper edge
+dirlist        Create 1.00, DirEnum 3.00, Cleanup 1.00, Close 1.00                        as predicted      8.00      3-6     outside
+flush          Write 3.01 (predicted 1), Flush 1.00                                       REFUTED           2.05        2     unclassified: (1152 - 741.5) / 200 = 2.05, about 10 extra calls in 200; no tolerance was set for 200 calls
+create-delete  Create 2.00, Write 1.00, Delete 1.00, Cleanup 2.00 as predicted;           REFUTED          29.00      5-9     outside
+               QueryInfo 3.00 (0-2), Close 1.00 (2), FSCTL 1.00 (0), Read 0.08 (0)
+
+== what the unexpected events are
+flush: of 607 writes 202 are ordinary and 405 carry the paging-I/O flag (whole phase). Up to the Cleanup of data.bin that ends the loop: 200 ordinary writes to data.bin (the program's) and 402 paging writes, 200 to data.bin and 202 to $LogFile, the excess the flushes bring, charged to the calling process.
+  After that Cleanup: 2 ordinary writes to the program's output file and 3 paging writes (one each to that file, $Mft and $LogFile), like the baselines' 5 writes each. The call itself gives one Write.
+create-delete, Read: all 785 carry the paging-I/O flag, on $UsnJrnl.
+create-delete, QueryInfo and FSCTL: per cycle two FileNetworkOpenInformation queries and one READ_FILE_USN_DATA, each under another request packet than the surrounding open and cleanup. Another packet suggests another issuer but does not identify it; kernel origin is an inference, not shown.
+create-delete, Close: 10,000 of 20,000 files' closes are in the program, 4,450 in System within the trace, 5,550 not seen before its end.
+system calls: the dump has no symbols, so the extra calls are counted but not named.
+builds: the saved build counts give one total per kind (Write adds ordinary and paging writes), so this run suggests a possible overcount there but cannot correct it; a re-pricing from kind totals is a sensitivity estimate.
+close rule: Cleanup counts last-handle closes only; dup-close closed 10,000 duplicate handles with one Cleanup above the baseline.

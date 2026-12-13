@@ -373,7 +373,8 @@ warning on every trace, not yet understood; the README's delete step
 accepts that code for the dump only, and then only after a per-class
 completeness check is recorded (`$dumpChecked`), with
 `readme-commands.tests.ps1`. Next, each on the orchestration session's
-go: the file and GPU calibrations (the 60 s of idle counters ran at
+go: the file calibration (done on 2026-12-12 as `fcal-1`, see the
+candidates below) and the GPU calibration (the 60 s of idle counters ran at
 16:53 as `idle-ctr-1`, then `idle-ctr-2`/`-3` at 1000/10000 ms: 78,280–
 127,765 system calls/s against the idle trace's 29,222/s, not hands-off;
 the 10000 ms run met the threshold written beforehand, but the
@@ -542,11 +543,47 @@ exclusion or Dev Drive A/B, symbols for a function-level split inside
 fltmgr.sys, or the Linux build. At about 14:19 the owner chose option A
 through the orchestration session: Meridian's crossing rates, in three
 steps (file-event calibration, GPU calibration, the Meridian trace); the
-Dev Drive, symbols and the Linux build are not approved. Step 1 is
-prepared, not run: [`file-calib.rs`](experiments/crossing-rates/file-calib.rs),
-its predictions and its run sheet
-([section](experiments/crossing-rates/README.md#file-event-calibration-prepared-2026-12-11-not-run));
-the traced run needs the orchestration session's go and a quiet window.
+Dev Drive, symbols and the Linux build are not approved.
+
+Step 1 ran on 2026-12-12 at 12:03 as `fcal-1`, with the orchestration
+session's go and the owner at an elevated shell. It ran
+[`file-calib.rs`](experiments/crossing-rates/file-calib.rs) and was
+judged against the
+[predictions committed beforehand](experiments/crossing-rates/README.md#file-event-calibration-prepared-2026-12-11-not-run).
+The run is valid: 0 lost events, the completeness check passed, and the
+baseline phases have identical file events (system calls 742 and 741).
+Six of eight phases held their file-event predictions. Closing a file's
+last handle gives one Cleanup and one Close. Cached reads and writes are
+traced once per call. Closing a handle that is not the last makes no
+file event.
+
+`flush` and `create-delete` refuted theirs. The paging flags on the
+flush's 402 excess writes and on the journal reads are observed. That
+the extra queries come from the kernel is inferred from their separate
+request packets, not shown.
+
+System calls clearly missed the predicted range in three phases.
+`flush` was slightly above it, 2.05 per call, which is left
+unclassified because no tolerance was set for 200 calls. Both are
+recorded only
+([result](experiments/crossing-rates/README.md#result-fcal-1-2026-12-12)).
+
+- **Correction of 2026-12-13.** The rule written beforehand named the
+  wrong row for pricing each call once. A dated correction under that
+  rule, chosen by the owner ("A"), names "without `Close`": one Cleanup
+  per last-handle close, which does not count closes of other handles.
+  The rule itself is kept as committed.
+- **Waiting for the owner.** Revising `FILE_REQUESTS` and re-pricing the
+  build rows, to be shown with the old and new figures side by side.
+  The fcal-1 result suggests a possible overcount in the builds but
+  cannot correct it. The saved build counts combine, for example,
+  ordinary and paging writes in one `Write` total. So a re-pricing from
+  kind totals is a sensitivity estimate. A measured correction needs
+  build counts split by the relevant flags.
+- **Trace files.** The trace, dump and sampler files stay under `%TEMP%`
+  until the owner's review.
+
+Steps 2 (GPU calibration) and 3 (the Meridian trace) are not started.
 Next comes work on
 the three measured kinds of app: builds (cache and memory, then core
 use, which serves all three), games (GPU placement) and local inference. Each evaluation may reorder,

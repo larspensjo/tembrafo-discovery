@@ -1310,6 +1310,25 @@ subtracting the mean of `none` and `none2`; kinds not named: 0):
    (for example charged to System when the file object is freed later),
    that is recorded per phase, and the "without `Close`" row is the
    closer one.
+
+   *Correction of 2026-12-13, made after the `fcal-1` result was seen;
+   the rule above is kept as committed.* `fcal-1` showed what the rule
+   tests: one `CloseHandle` on a file's last handle gives one Cleanup and
+   one Close (`open-close`: 1.00 and 1.00 per call; results below). The
+   rule then names the wrong row. "Without `Cleanup` and `Close`" prices
+   no close at all, so it counts each open once and each close zero
+   times. "Without `Close`" counts each open once (Create) and each
+   close of a file's last handle once (Cleanup). From now on it is the
+   row used to price each such call once. Its unit is one Cleanup per
+   last-handle close. Closing a handle that is not the last makes no
+   file event (`dup-close`: 10,000 duplicate handles closed while the
+   original stayed open, one Cleanup above the baseline). So the row
+   does not price every handle close, and this run does not show one
+   event per arbitrary application call. The owner chose this correction on
+   2026-12-13 (answer "A", relayed by the orchestration session). It
+   covers this note only. The build rows already computed are unchanged,
+   and re-pricing them waits for the owner's agreement, with the old and
+   new figures side by side.
 2. *Cached reads and writes.* Read and Write each 1.00 ± 0.02 per call.
    If either is near 0, cached reads or writes are not traced as `FileIo`
    events, and the build's file counts are lower bounds for that kind.
@@ -1366,6 +1385,128 @@ foreach ($p in 'none','open-close','dup-close','read','write','stat','dirlist','
 Only the per-phase counts by event kind, the stdout lines and the loss
 record go to `results/`; the trace, dump and sampler files are deleted by
 the guarded lines of the Command section.
+
+### Result, `fcal-1`, 2026-12-12
+
+The run sheet above ran on 2026-12-12 at 12:03 with the orchestration
+session's go. The owner ran the two elevated commands. Window 1 changed
+one thing: the sampler waited up to 1,500 s for the trace
+(`-WaitTimeoutSeconds 1500`) instead of the default 300 s. That affects
+only the waiting time.
+[Aggregates](results/2026-12-12-file-calibration.txt)
+
+**The run.**
+- **Trace:** `-CheckOnly` passed. The trace ran 30.1 s from confirmation
+  to stop, stop reason time, and `trace-admin.ps1` ended with
+  `exit 0 (merged)`. tracestats spans 33.4 s, sessions' starts and stops
+  included.
+- **Program:** `file-calib` ran 5.7 s inside the trace and exited with 0.
+  All ten stdout lines are present with their call counts.
+- **Host before the run:** 15,423 MB free memory and 391 processes, with
+  Chrome, the Discord app and six idle codex processes open, and the
+  Discord reader closed. The machine was not idle: 116,000 system calls
+  per second machine-wide.
+
+**Validity: every condition written beforehand was met.**
+- 0 lost events and 0 lost buffers.
+- The dump returned 262403. The completeness check passed: every priced
+  class has xperf's count in timestamped dump rows. The 1,754 lines
+  without a timestamp were counted apart, and the first and last
+  timestamps fall inside the trace.
+- `none` and `none2` have identical file-event counts, and their system
+  calls differ by 1 (742 and 741).
+- A recount straight from the dump, within each process's lifetime,
+  equals the analyzer's counts for every phase and kind.
+
+**File events per call, baseline subtracted, against the predictions:**
+
+| Phase | Measured | Verdict |
+| --- | --- | --- |
+| `open-close` | Create 1.00, Cleanup 1.00, Close 1.00 | as predicted |
+| `dup-close` | 3 events in 10,000 calls | as predicted |
+| `read` | Read 1.00 | as predicted |
+| `write` | Write 1.00 | as predicted |
+| `stat` | Create 1.00, QueryInfo 1.00, Cleanup 1.00, Close 1.00 | as predicted |
+| `dirlist` | Create 1.00, DirEnum 3.00, Cleanup 1.00, Close 1.00 | as predicted |
+| `flush` | Write 3.01 (predicted 1), Flush 1.00 | refuted |
+| `create-delete` | Create 2.00, Write 1.00, Delete 1.00, Cleanup 2.00; QueryInfo 3.00 (predicted 0–2), Close 1.00 (predicted 2), FSCTL 1.00 and Read 0.08 (not predicted) | refuted |
+
+**What the unexpected events are.**
+- **`flush`:** of its 607 writes, 202 are ordinary and 405 carry the
+  paging-I/O flag. Up to the Cleanup of `data.bin` that ends the loop
+  there are 200 ordinary writes to `data.bin`, the program's own, and
+  402 paging writes: 200 to `data.bin` and 202 to `$LogFile`. These
+  are the excess the flushes bring, charged to the calling process.
+  After that Cleanup come 2 ordinary writes to the program's output
+  file and 3 paging writes (one each to that file, `$Mft` and
+  `$LogFile`). They are like the baselines' writes, five in each of
+  `none` and `none2`. The call itself gives one Write. The
+  whole-phase count is 405 paging writes, of which 402 are the loop's
+  excess.
+- **`create-delete`:**
+  - Observed: its 785 reads all carry the paging-I/O flag, on
+    `$UsnJrnl`.
+  - Per cycle, two `FileNetworkOpenInformation` queries and one
+    `READ_FILE_USN_DATA` arrive under other request packets than the
+    program's open and cleanup. Other packets suggest another issuer
+    but do not identify it. That these come from the kernel and not
+    from the program is an inference, not shown.
+  - Of the 20,000 files it opened, 10,000 are closed in the program,
+    4,450 in System within the trace, and 5,550 not before the trace
+    ends.
+
+**System calls per call**, against the predictions (no symbols, so the
+extra calls are counted but not named):
+
+| Phase | Measured | Predicted |
+| --- | --- | --- |
+| `open-close` | 5 | 2 |
+| `dup-close` | 2 | 2 |
+| `read` | 1 | 1 |
+| `write` | 1 | 1 |
+| `stat` | 7 | 3–7 |
+| `dirlist` | 8 | 3–6 |
+| `flush` | 2.05 | 2 |
+| `create-delete` | 29 | 5–9 |
+
+Three phases clearly miss their prediction: `open-close`, `dirlist`
+and `create-delete`. `flush` lies slightly above it,
+(1,152 − 741.5) / 200 = 2.05, about 10 calls in 200. That case is left
+unclassified, because no tolerance was set for a phase of 200 calls.
+The baselines' file events are identical; their system calls are 742
+and 741. By rule 5, values outside the predicted range are recorded and
+do not change the file-event mapping.
+
+**What follows, by the rules written beforehand:**
+1. **Rule 1 holds:** closing a file's last handle produces both a
+   Cleanup and a Close. The dated note under rule 1 corrects which row
+   prices each such close once: "without `Close`". Its unit is one
+   Cleanup per last-handle close.
+2. **Rules 2 and 3 hold:** cached reads and writes are traced, one event
+   per call, and closing a handle that is not the last one makes no file
+   event.
+3. **Rule 4 applies:** `flush` and `create-delete` show kinds outside
+   their ranges.
+   - **What this suggests for the builds:** their file counts may
+     include events that are not the program's calls. The paging flags
+     on the flush writes and the journal reads are observed. That the
+     extra queries come from the kernel is inferred.
+   - **Why the saved build counts cannot be corrected from this:** each
+     kind is one total. `Write`, for example, adds ordinary and paging
+     writes together. Removing a kind from `FILE_REQUESTS` would drop
+     genuine calls too, such as the ordinary writes that `write`
+     measured at one per call.
+   - **What a correction needs:** a re-pricing from kind totals alone is
+     a sensitivity estimate. A measured correction needs build counts
+     split by the relevant flags, or other evidence of where the events
+     come from.
+
+   Revising `FILE_REQUESTS` and re-pricing the build rows both wait for
+   the owner's agreement, with the old and new figures side by side.
+
+**Files.** The trace, its dump and the sampler's files are kept under
+`%TEMP%` for the owner's review, against the run sheet's guarded delete.
+The program's scratch folder was deleted after the run.
 
 ## Planned runs (proposed)
 
@@ -1463,6 +1604,10 @@ the traced ones also need the owner at an elevated shell.
   known call, so the request-event list rests on a measurement.
   Prepared on 2026-12-11 with predictions and a run sheet
   ([section](#file-event-calibration-prepared-2026-12-11-not-run)).
+  *Done 2026-12-12 as `fcal-1`*
+  ([result](#result-fcal-1-2026-12-12)). The predictions held for six of
+  eight phases; `flush` and `create-delete` refuted theirs. Revising
+  `FILE_REQUESTS` and re-pricing the build rows wait for the owner.
 - **GPU calibration** (design accepted in outline on 2026-12-08, not
   built): a windowed variant of the [Vulkan dispatch
   probe](../vulkan-dispatch/README.md) that runs a fixed number of
