@@ -1508,6 +1508,344 @@ do not change the file-event mapping.
 `%TEMP%` for the owner's review, against the run sheet's guarded delete.
 The program's scratch folder was deleted after the run.
 
+## GPU calibration (prepared 2026-12-13, not run)
+
+Option A of 2026-12-11, step 2. The owner said on 2026-12-13 to continue
+with the next phase. **Question:** how many DxgKrnl events of each kind,
+and how many system calls, does the kernel trace record per known Vulkan
+call? The crossing-rate pricing counts these DxgKrnl kinds per process as
+round trips: `QueuePacket/win:Start`, `Present/win:Info` and
+`VidSchiSignalSynchronizationObjectFromCpu/win:Info`. Meridian's planned
+per-frame figures divide by `Present/win:Info`. None of these mappings has
+been checked against a known call sequence.
+
+**Program:** [`gpu-calib/gpu-calib.cpp`](gpu-calib/gpu-calib.cpp), built
+with CMake, MSVC and the Vulkan SDK. It has no shader; the clear is
+`vkCmdClearColorImage`.
+- **How it runs:** `gpu-calib drive DIR F` copies itself to
+  `DIR\bin\gc-<phase>.exe` once per phase and runs each copy in turn. So
+  `crossings etw DUMP --root-name gc-<phase>.exe --dxg-kinds` counts each
+  phase on its own.
+- **Analyzer option:** `--dxg-kinds` was added on 2026-12-13 for this. It
+  lists every DxgKrnl kind in the tree with the machine's count beside it.
+  A test failed before the change, and on the kept `fcal-1` dump the
+  existing rows and the malformed-row count are unchanged.
+- **Each phase:** opens a 640 × 360 window on the RTX 3070 Ti
+  (`10de:2482`) and uses a FIFO swapchain with one frame in flight. Each
+  frame ends with one `vkWaitForFences`.
+- **The phases:**
+  - `init` (first) and `init2` (last) set everything up and tear it down
+    without a frame. They are the baseline the others subtract.
+  - `p1`: acquire, one `vkQueueSubmit` (the clear), present.
+  - `p4` and `p16`: as `p1` plus 3 or 15 extra `vkQueueSubmit` calls, each
+    of one command buffer holding one barrier.
+  - `batch4`: as `p1`, but those 3 command buffers and the clear go in one
+    `vkQueueSubmit`.
+  - `sig4`: as `p1` plus 4 host signals of a timeline semaphore
+    (`vkSignalSemaphore`) per frame.
+  - `nopresent`: one `vkQueueSubmit` and a fence wait, without acquire or
+    present.
+- **Output:** each phase prints its frames, submits, command buffers,
+  presents, signals, fence waits, present mode and swapchain images.
+- **F = 600:** about 10 s per present phase at the display's 59 Hz.
+
+**State recorded before writing this:**
+- **GPU and driver:** RTX 3070 Ti, NVIDIA 621.47 (Vulkan 1.4.357),
+  Vulkan SDK 1.4.328.1. The display runs 3840 × 2160 at 59 Hz.
+- **Hardware GPU scheduling:** the registry has no `HwSchMode` value,
+  which leaves the driver's default. The `fcal-1` dump contains
+  `QueuePacket` and `DmaPacket` events, which suggests software scheduling
+  (an inference). The run records the state from `dxdiag` before the
+  trace.
+- **Checked 2026-12-19 14:10, before any trace:** `dxdiag` reports
+  `Hardware Scheduling: DriverSupportState:Stable Enabled:True` for the
+  RTX 3070 Ti, driver 32.0.16.2147 (NVIDIA 621.47). `HwSchMode` is still
+  absent, so the driver's default is hardware scheduling. Unless the
+  state changed between 2026-12-12 and today, which nothing records, the
+  inference above is wrong: `QueuePacket` and `DmaPacket` events also
+  appear with hardware scheduling on. The predictions are unchanged.
+  `dxdiag` also lists a second display, 1080 × 1920 at 165 Hz, beside
+  the 3840 × 2160 one at 60 Hz. FIFO paces to the display that holds the
+  window. The per-frame predictions do not depend on the rate. The
+  run records which display held the window.
+
+**Predictions, written before any build or run.** Per frame, after
+subtracting the mean of `init` and `init2` and dividing by F. Write
+p(k) for the per-frame count of kind k in phase p.
+
+| Quantity | Predicted |
+| --- | --- |
+| `Present/win:Info` per frame, in `p1`, `p4`, `p16`, `batch4` and `sig4` | 1 (0.98–1.02) |
+| `Present/win:Info` per frame in `nopresent` | 0 (at most 0.02) |
+| `QueuePacket/win:Start` per extra submit, s = (p16 − p4) / 12 | 1 (0.95–1.05) |
+| (p4 − p1) / 3 for the same kind | within 0.1 of s |
+| `QueuePacket/win:Start`, batch4 − p1 | 0 (within ±0.1) |
+| `QueuePacket/win:Start` per frame in `p1` | 1–6 |
+| `QueuePacket/win:Start` per iteration in `nopresent` | 1–3 |
+| CPU signal events per host signal, (sig4 − p1) / 4 | 1 (0.9–1.1) |
+| `WaitForSynchronizationObjectFromCpu/win:Info` per frame, `p1` | 0–1 |
+| System calls per frame, `p1` | 5–60 |
+| System calls per extra submit, (p16 − p4) / 12 | 1–5 |
+| System calls, batch4 − p1 | 0–1 |
+| System calls per host signal, (sig4 − p1) / 4 | 0–2 |
+
+**What would refute them, and what follows:**
+1. **Frames.** Present must be 1.00 ± 0.02 per frame in every present
+   phase and at most 0.02 in `nopresent`.
+   - *If it holds:* `Present/win:Info` counts `vkQueuePresentKHR` calls
+     for a FIFO Vulkan swapchain in a window on this driver. Meridian's
+     per-frame figures may then divide by it, once Meridian's present
+     mode is recorded.
+   - *If it does not:* the kind that is 1.00 per present is named
+     instead (from `--dxg-kinds`), and the frame metric moves to it
+     before Meridian.
+2. **Submits.** The test is s within 0.95–1.05 and (p4 − p1) / 3 within
+   0.1 of s.
+   - *If both hold:* each `vkQueueSubmit` is one kernel submission, and
+     the queue row counts submits.
+   - *Command buffers or calls:* batch4 − p1 near 0 means one event per
+     call; near 3 means one per command buffer. Either way it is
+     recorded.
+   - *If s is at most 0.05:* submissions do not reach DxgKrnl's queue one
+     by one. The `QueuePacket` row then does not count Meridian's
+     submits, and it is relabelled.
+   - *Any other value:* recorded as measured. Any kind that rises by at
+     least 0.5 per extra submit is named as a candidate for the row.
+3. **Host signals.** 0.9–1.1 CPU signal events per `vkSignalSemaphore`
+   means the CPU-signal row counts host signals. At most 0.1 means host
+   signals do not reach the kernel as that event, and the row's meaning
+   is revised.
+4. **System calls.** Outside a range is recorded and changes no event
+   mapping. These are the measured basis for "one frame or one submit is
+   n crossings" in Meridian's figures.
+5. **What changes in the repository:** a revision of the DxgKrnl rows in
+   `etw.rs` follows from 1–3 only on the owner's word. Until then the
+   saved aggregates are re-read, and no new run is made.
+
+**Validity conditions, also fixed beforehand:**
+- 0 lost events and buffers.
+- The completeness check of the Command section passes for system calls,
+  `Present`, `QueuePacket` start and CPU-signal events.
+- `init` and `init2` are within max(50, 10 %) of each other per kind.
+  Otherwise the baseline is unstable: recorded, and one repeat proposed.
+- Every phase's stdout line is present, with the planned frames, submits
+  and presents, and with `present_mode fifo`.
+- The hardware GPU scheduling state is recorded.
+- The window stays visible and not minimised. The owner keeps hands off,
+  and the Discord reader is closed.
+
+**Run sheet: every step needs the orchestration session's go.**
+
+*Step 0, the build.* A CMake/MSVC build, in a normal shell, in this
+folder:
+
+```powershell
+$G = "$env:TEMP\gpu-calib-build"
+cmake -S gpu-calib -B $G -G "Visual Studio 17 2022" -A x64
+cmake --build $G --config Release
+```
+
+*Step 1, an untraced dry run.* It opens a window on the desktop:
+
+```powershell
+$env:VK_LOADER_LAYERS_DISABLE = '~implicit~'
+& $G\Release\gpu-calib.exe drive "$env:TEMP\gpu-calib\dry" 60
+& $G\Release\gpu-calib.exe clean "$env:TEMP\gpu-calib\dry"
+```
+
+*Dry run, 2026-12-13 08:22, untraced, F = 60.* Build: CMake 4.5.0,
+Visual Studio 2022 17.14, Vulkan SDK 1.4.328.1, no compiler warnings.
+Every phase printed its planned frames, submits, command buffers,
+presents, signals and fence waits, with `present_mode fifo` and 2
+swapchain images; exit 0, and `clean` removed the folder. The run took
+9.6 s. The present phases took 1.32–1.46 s each and `init`, `init2` and
+`nopresent` 0.37–0.59 s, which is about 1 s of frames at the display's
+59 Hz plus setup. At F = 600 that predicts about 55 s of program time, so
+the 90 s trace leaves room for the sampler's 5 s start delay. Nothing in
+the program or the predictions changed.
+
+*Step 2, the trace.* Quiet host, Discord reader closed, owner at the
+machine. First record the scheduling state:
+
+```powershell
+dxdiag /t "$env:TEMP\gpu-calib\dxdiag.txt"
+Select-String -Path "$env:TEMP\gpu-calib\dxdiag.txt" -Pattern 'Hardware Scheduling'
+```
+
+Window 1 is a normal shell in this folder. It waits for the trace before
+it starts the program:
+
+```powershell
+$B = "$env:TEMP\crossings-build"; $D = "$env:TEMP\gpu-calib\gcal-1"
+$env:VK_LOADER_LAYERS_DISABLE = '~implicit~'
+$f = pwsh -NoProfile -File sample-counters.ps1 -Tag gcal-1 -WaitForTag gcal-1 -WaitTimeoutSeconds 1500 `
+    -WorkloadExe $G\Release\gpu-calib.exe "-WorkloadArgs:drive $D 600" | Select-Object -Last 1
+$sampleOk = $LASTEXITCODE -eq 0 -and $f
+```
+
+Window 2 is the owner's elevated shell in this folder, started after
+window 1 is waiting. The size bound at 4,096 MB is 3,328 MB; `fcal-1`
+wrote about 12.5 MB/s:
+
+```powershell
+pwsh -NoProfile -File trace-admin.ps1 -Tag gcal-1 -Seconds 90 -MaxFileMB 4096 -Syscalls -CheckOnly
+pwsh -NoProfile -File trace-admin.ps1 -Tag gcal-1 -Seconds 90 -MaxFileMB 4096 -Syscalls
+```
+
+Then, in window 1, without administrator rights: `tracestats`, the dump
+and the completeness check, exactly as in the Command section with
+`$t = "$env:TEMP\crossing-rates\gcal-1"`. Then per phase:
+
+```powershell
+foreach ($p in 'init','p1','p4','p16','batch4','sig4','nopresent','init2') {
+    "== $p"; & $B\crossings.exe etw "$t.csv" --root-name "gc-$p.exe" --dxg-kinds }
+& $G\Release\gpu-calib.exe clean $D
+```
+
+Only these go to `results/`: the per-phase counts by kind, the stdout
+lines, the scheduling state and the loss record. The trace, the dump and
+the sampler files are deleted by the guarded lines of the Command
+section, after the owner's review.
+
+### Result, `gcal-1`, 2026-12-19
+
+The run sheet ran on 2026-12-19 at 22:53, on the owner's word in this
+session ("machine is quiet now"). The session started window 1 and the
+owner ran the two elevated commands. The build and the dry run were those
+of 2026-12-13.
+[Aggregates](results/2026-12-19-gpu-calibration.txt)
+
+**The run.**
+- **Trace:** `-CheckOnly` passed. The trace ran 90.0 s from
+  confirmation to stop, stop reason time, and `trace-admin.ps1` ended
+  with `exit 0 (merged)`. The merged file is 1,037 MiB. tracestats spans
+  93.8 s, 22:53:55–22:55:29, with the sessions' starts and stops
+  included.
+- **Program:** 22:54:03 to at most 22:54:58, wholly inside the trace.
+  The sampler exited with 0. Each present phase took 10.4 s for 600
+  frames, so FIFO paced at about 58 frames/s. That places the window on
+  the 60 Hz display (an inference from timing).
+- **Host:** 18,557 MB free. No cargo, rustc or reader process was running.
+  The Discord app, idle codex processes and browsers were open. The
+  machine made 107,000 system calls per second.
+- **Hardware GPU scheduling:** on (`dxdiag`, 14:10 the same day).
+
+**Validity.**
+- 0 lost events and 0 lost buffers.
+- The dump returned 262403. The completeness check passed for every
+  priced class, including all three versions of the `QueuePacket` start
+  event (148,109). There are 551 lines without a timestamp. The
+  timestamps run from 0 to 93.787 s of a 93.83 s trace.
+- All eight stdout lines are present with the planned counts and
+  `present_mode fifo`.
+- **Baseline:** `init` and `init2` agree within max(50, 10 %) on every
+  DxgKrnl kind and on system calls (77,505 and 77,277). Context
+  switches into the tree do not (1,664 and 894). They are not a
+  predicted quantity. On 2026-12-20 the owner accepted the run as valid
+  with this difference.
+- Whether the window stayed visible and the owner kept hands off is
+  not confirmed by the owner. The phases' timings are even (10.37–10.48
+  s for each 600-frame phase), which fits an undisturbed window but does
+  not show it.
+
+**Against the predictions** (baseline subtracted, per frame of 600):
+
+| Quantity | Measured | Predicted | Verdict |
+| --- | --- | --- | --- |
+| `Present` per frame, present phases | 0.998 | 0.98–1.02 | holds |
+| `Present` per frame, `nopresent` | 0 | ≤ 0.02 | holds |
+| `QueuePacket` start per extra submit, s | 0.993 | 0.95–1.05 | holds |
+| (p4 − p1) / 3, same kind | 1.007 | within 0.1 of s | holds |
+| `QueuePacket` start, batch4 − p1 | 0.042 | 0 ± 0.1 | holds |
+| `QueuePacket` start per frame, `p1` | 17.9 | 1–6 | refuted |
+| `QueuePacket` start per iteration, `nopresent` | 2.01 | 1–3 | holds |
+| CPU signal per host signal | 0.999 | 0.9–1.1 | holds |
+| `WaitForSynchronizationObjectFromCpu` per frame, `p1` | 0.02 | 0–1 | holds |
+| System calls per frame, `p1` | 60.9 | 5–60 | outside, just above |
+| System calls per extra submit | 0.96 (p4 − p1: 1.24) | 1–5 | outside, just below |
+| System calls, batch4 − p1 | 0.30 | 0–1 | holds |
+| System calls per host signal | 2.27 | 0–2 | outside, above |
+
+**What follows, by the rules written beforehand:**
+1. **Rule 1 holds.** `Present/win:Info` counts `vkQueuePresentKHR`
+   calls for a FIFO swapchain in a window on this driver, at 599 of 600
+   in each phase. Meridian's per-frame figures may divide by it once
+   Meridian's present mode is recorded.
+2. **Rule 2 holds for submits.** Each `vkQueueSubmit` call gives one
+   `QueuePacket` start, whatever the number of command buffers in it.
+   - **But a frame is not one packet:** a present adds about 17
+     `QueuePacket` starts per frame in the program's own process. In
+     each of the five present phases, packets per frame minus submits per
+     frame is 16.87–16.97. Measured against `nopresent` it is 15.9,
+     because `nopresent`'s one fenced submit makes 2 packets, not 1. A
+     present also adds 9 GPU-side signals and 5 GPU-side waits.
+   - **What the queue row means:** for Meridian, it counts submits plus
+     about 16.9 per present, on this driver with hardware scheduling on.
+     Where those packets come from is not identified.
+   - **Kinds rising by at least 0.5 per extra submit:** `DmaPacket` Info
+     and the CPU-signal kind, each 0.82–1.00. System calls into
+     `win32k.sys` rise by 1.00, and DxgKrnl profiler entries by 2.8–3.0.
+3. **Rule 3 holds for host signals,** at 0.999 CPU-signal events per
+   `vkSignalSemaphore`.
+   - **The row counts more than host signals:** it also rises by about
+     one for each submit that carries no semaphore (`p4`, `p16`,
+     `nopresent`). It does not rise for `p1`'s submit, which waits on and
+     signals binary semaphores.
+   - **Such a submit is priced twice,** once in the queue row and once
+     in the signal row.
+   - **Each host signal also brings** one `SignalSynchronizationObjectFromCpu`,
+     one `UnwaitCpuWaiter` and one `WaitForSynchronizationObjectFromCpu`.
+     It also costs 2.0 system calls into `win32k.sys`.
+4. **Rule 4: system calls are recorded.** The measured basis for
+   Meridian follows.
+   - **Per frame:** a windowed FIFO frame with one submit costs about 61
+     system calls, about 33 of them into `win32k.sys`.
+   - **Per extra submit:** about one more, into `win32k.sys`.
+   - **Per extra command buffer in the same submit:** about 0.1.
+   - **What the calibration does not show:** draw calls. Its only
+     command is a clear, so the claim that recording commands makes no
+     crossing is not tested here.
+5. **Rule 5:** the DxgKrnl rows in `etw.rs` change only on the owner's
+   word. The owner gave it on 2026-12-20, and no new run is made.
+
+**Analyzer revision, 2026-12-20 (owner's word).**
+- **Frames:** the `Present` row is labelled as frames. The per-frame line
+  no longer says "not yet validated".
+- **Host signals:** the signal row now counts
+  `SignalSynchronizationObjectFromCpu`, which rose 1.000 per host signal
+  and 0 per submit. It no longer counts the VidSchi kind.
+- **Pricing:** the priced GPU class is estimated submits plus presents
+  plus host signals. Estimated submits are `QueuePacket` starts minus
+  16.9 per `Present` (`PRESENT_PATH_PACKETS`), floored at 0.
+- **Per frame:** the per-frame line adds estimated submits and host
+  signals.
+- **Test:** a new test failed before the change and passes after it.
+  The pinned whole-report test was updated to the new labels. All 68
+  tests pass.
+- **Check on the `gcal-1` dump, before deletion:**
+  - Estimated submits per frame: 1.2 in `p1`, `batch4` and `sig4` (true
+    1), 4.2 in `p4` (true 4) and 16.1 in `p16` (true 16). Most of the
+    0.1–0.2 excess is setup packets spread over the frames.
+  - Host signals: 4.0 per frame in `sig4`.
+  - A first version used 15.9, the `nopresent` difference, and
+    overcounted by 1.2 per frame. It was replaced before any result used
+    it.
+- **Limits:**
+  - The constant holds for this driver, hardware scheduling on, and a
+    FIFO swapchain in a window. Another driver, scheduling mode or
+    present mode needs its own calibration.
+  - The estimate is not valid for a program that submits without
+    presenting: `nopresent`'s fenced submits gave 2 packets each.
+  - Earlier result files keep the old rows and are not re-priced. In
+    the build trees of 2026-12-09 the old GPU class was 397 and 949
+    events, all of the old CPU-signal kind, priced at 0.000–0.001 % of a
+    core. The idle baseline has whole-machine rows only.
+
+**Files.** On the owner's word of 2026-12-20, the trace, its dump and
+the sampler's files were deleted with the run sheet's guarded lines,
+after the completeness check had been recorded. The program's scratch
+folder was removed after the run (`gpu-calib clean`).
+
 ## Planned runs (proposed)
 
 Each needs the orchestration session's go;
@@ -1608,8 +1946,14 @@ the traced ones also need the owner at an elevated shell.
   ([result](#result-fcal-1-2026-12-12)). The predictions held for six of
   eight phases; `flush` and `create-delete` refuted theirs. Revising
   `FILE_REQUESTS` and re-pricing the build rows wait for the owner.
-- **GPU calibration** (design accepted in outline on 2026-12-08, not
-  built): a windowed variant of the [Vulkan dispatch
+- **GPU calibration** (design accepted in outline on 2026-12-08; program,
+  predictions and run sheet prepared on 2026-12-13, dry run the same day:
+  [section](#gpu-calibration-prepared-2026-12-13-not-run);
+  *done 2026-12-19 as `gcal-1`*, [result](#result-gcal-1-2026-12-19):
+  present, submit and host-signal mappings hold one to one, but a
+  present adds about 16.9 queue packets per frame, and the old signal row
+  also counted semaphore-free submits; analyzer revised on 2026-12-20):
+  a windowed variant of the [Vulkan dispatch
   probe](../vulkan-dispatch/README.md) that runs a fixed number of
   frames, each with a known number of `vkQueueSubmit` calls, one
   `vkQueuePresentKHR` and a known number of fence and semaphore

@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.24)
+project(gpu_calib LANGUAGES CXX)
+find_package(Vulkan REQUIRED)
+add_executable(gpu-calib gpu-calib.cpp)
+target_compile_features(gpu-calib PRIVATE cxx_std_17)
+target_link_libraries(gpu-calib PRIVATE Vulkan::Vulkan user32)

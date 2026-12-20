@@ -1,0 +1,168 @@
+# GPU calibration, gcal-1, 2026-12-19 (R05, R06). Aggregates only; trace files deleted on the owner's word of 2026-12-20.
+# Program gpu-calib.cpp as prepared on 2026-12-13 (uncommitted then; built 2026-12-13 08:22, unchanged since), F = 600. Predictions: README, "GPU calibration", written 2026-12-13 before any build or run.
+# Trace: -Seconds 90 -Syscalls, 22:53:55.26-22:55:29.09 local by tracestats, 93.83 s. Ready file 22:53:57.3; program 22:54:03.3 to at most 22:54:58 (stdout written), wholly inside it; sampler exit 0.
+# trace-admin.ps1 (owner's elevated shell, output read from a screenshot): -CheckOnly passed and ended "exit 0 (checks only)"; xperf 10.0.26100.9457, 125.7 GB free on C:, 18.3 GB physical memory free, no kernel, crossings-gpu or WPR session running.
+#   The run: kernel and GPU sessions each started with 0 and were confirmed writing this run's part file; tracing from 22:53:56.437; stopping at 22:55:26.461 after 90.0 s, bound reached: time;
+#   both sessions stopped and no longer listed; "every attempted session is accounted for"; merged file 1 037 MB (MiB; 1,087,373,312 bytes); stop reason time; "trace-admin ended: exit 0 (merged)".
+# Sampler: -WaitTimeoutSeconds 1500, as on the run sheet.
+# Host before the run (22:52-22:53): 18,557 MB free; no cargo, rustc or reader process; the Discord app (Discord.exe), four idle codex processes, ChatGPT, Chrome and T3 Code open.
+#   Not an idle machine: 10,025,532 system calls machine-wide in the trace, 106,897/s.
+# GPU: RTX 3070 Ti, driver 32.0.16.2147 (NVIDIA 621.47). dxdiag at 14:10 the same day: "Hardware Scheduling: DriverSupportState:Stable Enabled:True"; HwSchMode absent. Not re-read just before the trace.
+# Display: present phases ran 600 frames in 10.37-10.48 s, 57-58 frames/s, so the window was on the 3840 x 2160 60 Hz display, not the 165 Hz one (inferred from timing; owner to confirm).
+
+== validity conditions
+lost events 0, lost buffers 0 (xperf tracestats)
+dump returned 262403 ("invalid data events have been encountered"); completeness, xperf tracestats -detail against timestamped dump rows, all equal:
+  SysCall Enter 10,025,532 | CSwitch 1,869,790 | Create 153,620 | Cleanup 125,645 | Close 128,924 | Read 140,374 | Write 126,285 | SetInfo 2,169
+  Delete 242 | Rename 41 | DirEnum 18,439 | Flush 1,205 | QueryInfo 134,087 | FSCTL 44,067 | DirNotify 592 | QuerySecurity 2,834 | QueryEA 5,908
+  DxgKrnl QueuePacket start 148,109 (three event versions: 65,574 + 20,533 + 62,002) | Present 5,574 | CPU signal (VidSchi...FromCpu) 59,211
+  also DmaPacket Info 104,000 (6,810 + 48,595 + 48,595) | SignalSynchronizationObjectFromCpu 2,405 | WaitForSynchronizationObjectFromCpu 3,396
+  dump lines without a timestamp, after the header: 551 (0 warnings, 0 blank, 551 other); header 224 lines
+  first and last timestamp 0 and 93.787 s of a 93.83 s trace; system-call entries from 0.003 to 92.864 s
+baseline init against init2, within max(50, 10 %): every DxgKrnl kind and the system calls hold (system calls 77,505 and 77,277; QueuePacket start 67 and 67; Present 0 and 0)
+  outside: context switches into the tree, 1,664 and 894 (limit 166). Not a predicted quantity; the owner accepted the run as valid on 2026-12-20.
+  file requests 9,003 and 8,273 (inside the 10 %); init, the first phase, read 7,230 times against about 6,500 in later phases (cold start, inferred)
+all eight stdout lines present with the planned frames, submits, command buffers, presents, signals and fence waits; present_mode fifo, 2 images
+the dump has one process ID per phase; the analyzer reports two per phase, as in fcal-1 (not re-examined here)
+window visible and hands off: not confirmed by the owner. Discord reader closed: checked (no reader process).
+
+== stdout
+phase init frames 0 submits 0 buffers 0 presents 0 signals 0 waits 0 present_mode fifo images 2 elapsed_ms 594.4
+phase p1 frames 600 submits 600 buffers 600 presents 600 signals 0 waits 600 present_mode fifo images 2 elapsed_ms 10395.9
+phase p4 frames 600 submits 2400 buffers 2400 presents 600 signals 0 waits 600 present_mode fifo images 2 elapsed_ms 10368.2
+phase p16 frames 600 submits 9600 buffers 9600 presents 600 signals 0 waits 600 present_mode fifo images 2 elapsed_ms 10479.0
+phase batch4 frames 600 submits 600 buffers 2400 presents 600 signals 0 waits 600 present_mode fifo images 2 elapsed_ms 10367.7
+phase sig4 frames 600 submits 600 buffers 600 presents 600 signals 2400 waits 600 present_mode fifo images 2 elapsed_ms 10399.8
+phase nopresent frames 600 submits 600 buffers 600 presents 0 signals 0 waits 600 present_mode fifo images 2 elapsed_ms 571.2
+phase init2 frames 0 submits 0 buffers 0 presents 0 signals 0 waits 0 present_mode fifo images 2 elapsed_ms 452.9
+gpu-calib done: 8 phases, frames = 600
+
+== per phase: raw counts (crossings etw --root-name gc-<phase>.exe --dxg-kinds; tree = the phase's process)
+kind                                                init     p1     p4    p16 batch4   sig4 nopresent  init2
+system calls                                       77505 113955 116192 123118 114135 119407     79853  77277
+  of them into win32k.sys                           3505  23042  24877  32077  23064  27862      4704   3499
+context switches into the tree                      1664   9116   9115   9157   9061   9123      1505    894
+file requests (unvalidated list)                    9003   8238   8232   8238   8249   8261      8263   8273
+Present/win:Info                                       0    599    599    599    599    599         0      0
+PresentQueuePacket/win:Start                           0    599    599    599    599    599         0      0
+QueuePacket/win:Start                                 67  10822  12634  19787  10847  10834      1274     67
+DmaPacket/win:Info                                     8     10   1810   7702     12     10       618      6
+VidSchiSignalSynchronizationObjectFromCpu/win:Info     7      9   1807   7695      7   2406       604      4
+SignalSynchronizationObjectFromCpu/win:Info            0      1      1      1      1   2401         0      0
+UnwaitCpuWaiter/win:Info                               2      4      2      2      2   2402         2      2
+WaitForSynchronizationObjectFromCpu/win:Info         116    128    128    128    128   2528       116    116
+SignalSynchronizationObjectFromGpu/win:Info            9   6007   6007   6007   6007   6007       609      9
+WaitForSynchronizationObjectFromGpu/win:Info          26   3024   3026   3026   3024   3024        30     26
+Profiler/win:Start (nested profiler entries)        4276  21031  26482  46782  21071  25855      6709   4270
+GetDeviceState/win:Info                               25    664    677    677    675    674        20     22
+(every DxgKrnl kind in the tree, by phase: the last section)
+
+== against the committed predictions (baseline = mean of init and init2; per frame = / 600)
+quantity                                                          measured   predicted     verdict
+Present/win:Info per frame, p1 p4 p16 batch4 sig4                  0.998      0.98-1.02     holds (599 of 600 in each)
+Present/win:Info per frame, nopresent                              0.000      <= 0.02       holds
+QueuePacket start per extra submit, s = (p16 - p4) / 12           0.993      0.95-1.05     holds
+(p4 - p1) / 3, same kind                                           1.007      within 0.1 of s   holds
+QueuePacket start, batch4 - p1, per frame                          0.042      0 +- 0.1      holds: one event per vkQueueSubmit call, not per command buffer
+QueuePacket start per frame, p1                                   17.925      1-6           REFUTED
+QueuePacket start per iteration, nopresent                         2.012      1-3           holds
+CPU signal (VidSchi...FromCpu) per host signal, (sig4 - p1) / 4    0.999      0.9-1.1       holds
+WaitForSynchronizationObjectFromCpu per frame, p1                  0.020      0-1           holds
+system calls per frame, p1                                        60.94       5-60          outside (just above)
+system calls per extra submit, (p16 - p4) / 12                     0.962      1-5           outside (just below); (p4 - p1) / 3 gives 1.243
+system calls, batch4 - p1, per frame                               0.300      0-1           holds
+system calls per host signal, (sig4 - p1) / 4                      2.272      0-2           outside (above)
+
+== kinds that move with a known call (rule 2: any kind rising by at least 0.5 per extra submit is named)
+per extra submit, (p16 - p4) / 12 and (p4 - p1) / 3:
+  QueuePacket/win:Start 0.993 / 1.007 | DmaPacket/win:Info 0.818 / 1.000 | VidSchiSignalSynchronizationObjectFromCpu 0.818 / 0.999
+  system calls into win32k.sys 1.000 / 1.019 | Profiler entries 2.82 / 3.03 | all system calls 0.962 / 1.243
+per host signal, (sig4 - p1) / 4:
+  VidSchiSignalSynchronizationObjectFromCpu 0.999 | SignalSynchronizationObjectFromCpu 1.000 | UnwaitCpuWaiter 0.999 | WaitForSynchronizationObjectFromCpu 1.000
+  system calls 2.272, of them win32k 2.008
+the present path, p1 - nopresent, per frame:
+  Present 1.00 | PresentQueuePacket start 1.00 | QueuePacket start 15.91 | SignalSynchronizationObjectFromGpu 9.00 | WaitForSynchronizationObjectFromGpu 4.99
+  GetDeviceState 1.07 | DmaPacket Info -1.01 and VidSchi CPU signal -0.99 (nopresent's one submit makes one of each; p1's makes none)
+  system calls 56.8 (win32k 30.6), context switches 12.7
+nopresent, per iteration over the baseline: QueuePacket start 2.01, DmaPacket Info 1.02, VidSchi CPU signal 0.997, system calls 4.10 (win32k 2.00)
+
+== notes
+the pricing row "DxgKrnl CPU signal events" (VidSchi...FromCpu) counts host signals one to one, but also rises by about one per submit that carries no semaphore (p4, p16, nopresent), and not for p1's submit, which waits on and signals binary semaphores. Such a submit is then priced twice (queue row and signal row). Why the semaphore-bearing submit makes no CPU signal is not established.
+the queue row counts vkQueueSubmit calls one to one, plus about 16.9 per present in this windowed FIFO swapchain on this driver with hardware scheduling on; those packets are in the program's process, and their origin (copy, composition or driver-internal work) is not identified.
+  (QueuePacket starts - vkQueueSubmit calls) per frame, baseline subtracted: p1 16.925, p4 16.945, p16 16.870, batch4 16.970, sig4 16.945. Against nopresent it is 15.91, since nopresent's one fenced submit gives 2.01 packets.
+system-call figures are counts without symbols: which calls they are is not named, except the ntoskrnl/win32k split the analyzer gives.
+by rule 5 nothing in etw.rs changes without the owner's word; no new run is made.
+2026-12-20, owner's word: analyzer revised (Present labelled as frames; host signals counted from SignalSynchronizationObjectFromCpu, not the VidSchi kind; priced GPU class = max(0, QueuePacket - 16.9 x Present) + Present + host signals).
+  Checked on this dump before deletion, estimated submits per frame: p1 1.2, p4 4.2, p16 16.1, batch4 1.2, sig4 1.2 (true 1, 4, 16, 1, 1); host signals per frame sig4 4.0. A first version with 15.9 gave 2.2 / 5.2 / 17.1 and was replaced.
+  Trace, dump and sampler files deleted on the owner's word of 2026-12-20, with the run sheet's guarded lines after this completeness check.
+
+== every DxgKrnl kind in the tree, by phase
+kind                                                  init     p1     p4    p16 batch4   sig4 nopresent  init2
+BlockThread/win:Info                                    14     20     14     13     16     14        16     14
+CddStandardAllocation/win:Info                           1      1      1      1      1      1         1      1
+ChangeHwContextPriority/win:Info                        13     13     13     13     13     13        13     13
+ChangePriority/win:Info                                  4      4      4      4      4      4         4      4
+CPUNotification/win:Start                               31     31     31     31     31     31        31     31
+CPUNotification/win:Stop                                31     31     31     31     31     31        31     31
+DdiSetVidPnMultiPlaneOverlay3/win:Start                  0      1      0      1      0      0         0      0
+DdiSetVidPnMultiPlaneOverlay3/win:Stop                   0      1      0      1      0      0         0      0
+DmaPacket/win:Info                                       8     10   1810   7702     12     10       618      6
+DmaPacket/win:Stop                                       0      4      0      2      4      0         0      2
+DpiDispatchClose/win:Start                              86     86     86     86     86     86        86     86
+DpiDispatchClose/win:Stop                               86     86     86     86     86     86        86     86
+DpiDispatchCreate/win:Start                             43     43     43     43     43     43        43     43
+DpiDispatchCreate/win:Stop                              43     43     43     43     43     43        43     43
+DWMVsyncSignal/win:Info                                  0      1      0      1      1      0         0      0
+Fence/win:Start                                          4      4      4      4      4      4         4      4
+Fence/win:Stop                                           3      3      3      3      3      3         3      3
+GetDeviceState/win:Info                                 25    664    677    677    675    674        20     22
+MakeResident/win:Start                                 167    177    178    178    177    177       167    167
+MakeResident/win:Stop                                  167    177    178    178    177    177       167    167
+MMIOFlipMultiPlaneOverlay/win:Info                       0      1      0      1      0      0         0      0
+MMIOFlipMultiPlaneOverlay3/win:Info                      0      1      0      1      0      0         0      0
+MMIOFlipMultiPlaneOverlayDirtyRect/win:Info              0      1      0      1      0      0         0      0
+MonitoredFence/win:Start                               228    229    229    229    229    229       228    228
+MonitoredFence/win:Stop                                223    224    224    224    224    224       223    223
+OfferAllocation/win:Info                                 0      0      0      0      0      0         1      0
+PagingQueuePacket/win:Start                            444    465    468    468    465    465       444    444
+Present/win:Info                                         0    599    599    599    599    599         0      0
+PresentHistory/win:Info                                  0      0      0      0      0      0         2      0
+PresentHistoryDetailed/win:Start                         0    599    599    599    599    599         0      0
+PresentQueuePacket/win:Start                             0    599    599    599    599    599         0      0
+PresentQueuePacket/win:Stop                              0      0      1      1      0      0         3      0
+Process/win:Start                                        1      1      1      1      1      1         1      1
+Process/win:Stop                                         1      1      1      1      1      1         1      1
+Profiler/win:Start                                    4276  21031  26482  46782  21071  25855      6709   4270
+Profiler/win:Stop                                     4276  21031  26482  46782  21071  25855      6709   4270
+QueuePacket/win:Start                                   67  10822  12634  19787  10847  10834      1274     67
+QueuePacket/win:Stop                                     2     17     23     24     26      7        28      6
+Render/win:Info                                          9     10     10     10     10     10        10      9
+ReportSyncObject/win:Info                              273    273    273    273    273    273       273    273
+RetireSyncPoint/win:Info                                 0      0      0      0      0      0         1      0
+SetAllocationPriority/win:Info                           3      3      3      3      3      3         3      3
+SetInterruptTargetPresentId/win:Info                     0      1      1      1      0      0         1      0
+SetProcessStatus/win:Info                                2      2      2      2      2      2         2      2
+SignalSynchronizationObject2/win:Info                    4      5      5      5      5      5         5      4
+SignalSynchronizationObjectFromCpu/win:Info              0      1      1      1      1   2401         0      0
+SignalSynchronizationObjectFromGpu/win:Info              9   6007   6007   6007   6007   6007       609      9
+SynchronizationMutex/win:Start                          52     52     52     52     52     52        52     52
+SynchronizationMutex/win:Stop                           52     52     52     52     52     52        52     52
+Unlock/win:Info                                         32     34     35     35     34     34        32     32
+UnwaitCpuWaiter/win:Info                                 2      4      2      2      2   2402         2      2
+UnwaitQueuePacket/win:Info                               0      2      6      4      4      3         4      0
+UpdateContextStatus/win:Info                            28     28     25     30     27     31        28     26
+VidMmDereferenceObjectAsync/win:Start                   10     10     10     10     10     10        10     10
+VidMmPagingQueue/win:Start                              14     14     14     14     14     14        14     14
+VidSchiCompleteSignalCommmand/win:Info                   0      8      0      4      7      0         0      4
+VidSchiSignalSynchronizationObjectFromCpu/win:Info       7      9   1807   7695      7   2406       604      4
+VidSchMarkDeviceAsError/win:Info                         1      1      1      1      1      1         1      1
+VidSchSignalSyncObjectsFromGpuImmediate/win:Info         1      1      1      1      1      1         1      1
+VSyncDPC/win:Info                                        0      1      0      1      1      0         0      0
+VSyncDPCMultiPlane/win:Info                              0      1      0      1      1      0         0      0
+VSyncHwFlipQueueLogUpdate/win:Info                       0      1      0      1      0      0         0      0
+VSyncInterrupt/win:Info                                  0      1      0      1      1      0         0      0
+VSyncSmoothenedPeriod/win:Info                           0      2      0      2      0      0         0      0
+VSyncWaiterChange/win:Info                               0      1      0      1      0      0         0      0
+WaitForSynchronizationObject2/win:Info                   1      1      1      1      1      1         1      1
+WaitForSynchronizationObjectFromCpu/win:Info           116    128    128    128    128   2528       116    116
+WaitForSynchronizationObjectFromGpu/win:Info            26   3024   3026   3026   3024   3024        30     26

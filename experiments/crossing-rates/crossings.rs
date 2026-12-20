@@ -8,7 +8,7 @@
 //! A window whose workload failed or did not end, whose sampler did not
 //! finish, or whose trace ended under the workload is refused unless
 //! --allow-flagged is given; then each reason is printed as FLAGGED.
-//!        crossings etw <xperf-dump.csv> (--machine | --root-start PID SAMPLER_PID | --root-name NAME) [--top N] [--root-lifetime] [--counter-window CSV [--allow-flagged]]
+//!        crossings etw <xperf-dump.csv> (--machine | --root-start PID SAMPLER_PID | --root-name NAME) [--top N] [--root-lifetime] [--counter-window CSV [--allow-flagged]] [--dxg-kinds]
 //! A flagged sampler run is refused as a counter window on the same terms.
 //! The second form reads the dump `xperf -i x.etl -o x.csv` writes (etw.rs).
 //! --root-start selects the one process with that pid that the sampler
@@ -505,7 +505,7 @@ fn report(t: &Totals) {
 }
 
 fn etw_main(args: &[String]) -> Result<(), String> {
-    let path = args.first().ok_or("usage: crossings etw <xperf-dump.csv> (--machine | --root-start PID SAMPLER_PID | --root-name NAME) [--top N] [--root-lifetime] [--counter-window CSV [--allow-flagged]]")?;
+    let path = args.first().ok_or("usage: crossings etw <xperf-dump.csv> (--machine | --root-start PID SAMPLER_PID | --root-name NAME) [--top N] [--root-lifetime] [--counter-window CSV [--allow-flagged]] [--dxg-kinds]")?;
     let counter = args.iter().position(|a| a == "--counter-window").map(|i| {
         let path = args.get(i + 1).ok_or("--counter-window needs a sampler CSV")?;
         let csv = fs::read_to_string(path).map_err(|e| format!("cannot read the sampler CSV: {e}"))?;
@@ -535,6 +535,10 @@ fn etw_main(args: &[String]) -> Result<(), String> {
         _ => return Err("give --machine, --root-start PID SAMPLER_PID or --root-name NAME".into()),
     };
     etw::report(&c, set.as_ref(), root, &SYSCALL_NS, &ROUND_TRIP_NS);
+    if args.iter().any(|a| a == "--dxg-kinds") {
+        println!();
+        for line in etw::dxg_kind_lines(&c, set.as_ref()) { println!("{line}"); }
+    }
     if let Some(i) = args.iter().position(|a| a == "--top") {
         let n = args.get(i + 1).ok_or("--top needs a value")?.parse::<usize>().map_err(|_| "bad --top")?;
         println!();

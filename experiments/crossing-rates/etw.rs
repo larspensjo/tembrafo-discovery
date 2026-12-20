@@ -16,12 +16,16 @@ pub const GROUPS: [(&str, &[&str]); 12] = [
     ("disk I/O", &["DiskRead", "DiskWrite", "DiskFlush"]),
     ("virtual memory", &["VirtualAlloc", "VirtualFree", "MapFile", "UnmapFile"]),
     ("processes and threads started", &["P-Start", "T-Start"]),
-    // Provider event counts, not yet calibrated against known GPU work: a
-    // QueuePacket may be a render, wait, signal or paging packet, and one
-    // application call can emit several events.
+    // Calibrated by gcal-1 (2026-12-19; RTX 3070 Ti, NVIDIA 621.47, hardware
+    // GPU scheduling on, a FIFO Vulkan swapchain in a window): one Present per
+    // vkQueuePresentKHR; one QueuePacket start per vkQueueSubmit call (not per
+    // command buffer) plus about PRESENT_PATH_PACKETS per present; one
+    // SignalSynchronizationObjectFromCpu per host signal. The VidSchi
+    // CPU-signal kind was counted here before; it also rises for
+    // semaphore-free submits, so it double-counted them.
     ("DxgKrnl QueuePacket start events", &["Microsoft-Windows-DxgKrnl/QueuePacket/win:Start"]),
-    ("DxgKrnl Present events", &["Microsoft-Windows-DxgKrnl/Present/win:Info"]),
-    ("DxgKrnl CPU signal events", &["Microsoft-Windows-DxgKrnl/VidSchiSignalSynchronizationObjectFromCpu/win:Info"]),
+    ("DxgKrnl Present events (frames)", &["Microsoft-Windows-DxgKrnl/Present/win:Info"]),
+    ("DxgKrnl host signals", &["Microsoft-Windows-DxgKrnl/SignalSynchronizationObjectFromCpu/win:Info"]),
     ("DxgKrnl profiler entries (nested)", &["Microsoft-Windows-DxgKrnl/Profiler/win:Start"]),
     ("file handle cleanup and close", &[]),
     ("file name and rundown records", &[]),
@@ -42,6 +46,18 @@ pub const FILE_REQUESTS: [&str; 14] = ["Create", "Read", "Write", "SetInfo", "Qu
 pub const FILE_LIFECYCLE_OPS: [&str; 2] = ["Cleanup", "Close"];
 /// Name and rundown records: they describe files, they are not operations.
 pub const FILE_RECORD_OPS: [&str; 4] = ["Name", "FileCreate", "FileDelete", "FileRundown"];
+
+/// QueuePacket starts per Present beyond the application's vkQueueSubmit
+/// calls: in gcal-1's five present phases, (QueuePacket starts - submits) per
+/// frame, baseline subtracted, is 16.87-16.97. Valid for that driver,
+/// scheduling mode and present mode only.
+pub const PRESENT_PATH_PACKETS: f64 = 16.9;
+
+/// The application's vkQueueSubmit calls, estimated from QueuePacket starts
+/// by removing the present path's packets; never below zero.
+pub fn gpu_submits_estimate(queue_packets: u64, presents: u64) -> u64 {
+    (queue_packets as f64 - PRESENT_PATH_PACKETS * presents as f64).round().max(0.0) as u64
+}
 
 pub fn group_of(event: &str) -> Option<usize> {
     if let Some(op) = event.strip_prefix("FileIo") {
@@ -140,6 +156,13 @@ pub struct Counts {
     pub cswitch_cross: BTreeMap<usize, u64>,
     /// DxgKrnl profiler function id -> instance -> entries
     pub dxg_functions: BTreeMap<String, BTreeMap<usize, u64>>,
+    /// Every DxgKrnl event kind (the name after the provider prefix) ->
+    /// instance -> events, grouped or not. A kind whose layout has no
+    /// process column (or puts it at different positions) is counted under
+    /// the "(no process)" instance and named in `dxg_unattributed`. For the
+    /// GPU calibration; the grouped counts above are unchanged by it.
+    pub dxg_kinds: BTreeMap<String, BTreeMap<usize, u64>>,
+    pub dxg_unattributed: BTreeSet<String>,
     /// kernel module of the system-call service ("ntoskrnl.exe",
     /// "win32k.sys") -> instance -> calls; without symbols the dump names
     /// only the module.
@@ -222,7 +245,14 @@ struct Columns {
     old_tid: Option<usize>,
     function: Option<usize>,
     group: Option<usize>,
+    /// For DxgKrnl events: the process column, if every layout has it at
+    /// one position. Kept apart from `process`, so that the per-kind record
+    /// changes neither the grouped counts nor the malformed-row count.
+    dxg_process: Option<usize>,
 }
+
+/// The provider prefix of DxgKrnl event names in the dump.
+pub const DXG_PREFIX: &str = "Microsoft-Windows-DxgKrnl/";
 
 fn uses_process(event: &str, group: Option<usize>) -> bool {
     group.is_some() || matches!(event, "P-DCStart" | "P-End" | "T-DCStart")
@@ -249,6 +279,9 @@ impl Columns {
             "SysCallEnter" => cols.function = Some(require("Image!Function")?),
             "Microsoft-Windows-DxgKrnl/Profiler/win:Start" => cols.function = Some(require("Function")?),
             _ => {}
+        }
+        if event.starts_with(DXG_PREFIX) {
+            cols.dxg_process = header.index(event, "Process Name ( PID)").ok().flatten();
         }
         Ok(cols)
     }
@@ -410,6 +443,16 @@ pub fn read_observed<R: BufRead>(input: R, profile: &mut Profile) -> Result<(Hea
         } else if ev.starts_with("UnknownEvent") || ev.starts_with("InvalidEvent") {
             c.unknown_events += 1;
         }
+        if let Some(kind) = ev.strip_prefix(DXG_PREFIX) {
+            let k = match get(&f, cols.dxg_process).and_then(proc_field) {
+                Some((name, pid)) => c.inst_of(pid, &name),
+                None => {
+                    c.dxg_unattributed.insert(kind.to_string());
+                    c.inst_of(u64::MAX, "(no process)")
+                }
+            };
+            *c.dxg_kinds.entry(kind.to_string()).or_default().entry(k).or_insert(0) += 1;
+        }
     }
     for (_, (k, t_in)) in std::mem::take(&mut c.running) {
         *c.oncpu_us.entry(k).or_insert(0) += c.last_us.saturating_sub(t_in);
@@ -418,6 +461,30 @@ pub fn read_observed<R: BufRead>(input: R, profile: &mut Profile) -> Result<(Hea
     }
     profile.finish();
     Ok((header, c))
+}
+
+/// Every DxgKrnl event kind with its count in `set` (the whole machine for
+/// None), by name; kinds with no event in `set` are left out.
+pub fn dxg_kind_counts(c: &Counts, set: Option<&BTreeSet<usize>>) -> Vec<(String, u64)> {
+    c.dxg_kinds.iter()
+        .map(|(kind, per)| (kind.clone(), sum(per, &|p| set.map_or(true, |s| s.contains(&p)))))
+        .filter(|(_, n)| *n > 0)
+        .collect()
+}
+
+/// The `--dxg-kinds` report: every DxgKrnl kind in the tree (or the whole
+/// machine), with the machine's count beside it, and the kinds counted
+/// without a process.
+pub fn dxg_kind_lines(c: &Counts, set: Option<&BTreeSet<usize>>) -> Vec<String> {
+    let machine: BTreeMap<String, u64> = dxg_kind_counts(c, None).into_iter().collect();
+    let mut lines = vec![format!("DxgKrnl events by kind ({}; whole machine beside it):", if set.is_some() { "tree" } else { "whole machine" })];
+    for (kind, n) in dxg_kind_counts(c, set) {
+        lines.push(format!("  {:<60} {:>10} {:>12}", kind, n, machine.get(&kind).copied().unwrap_or(0)));
+    }
+    if !c.dxg_unattributed.is_empty() {
+        lines.push(format!("  kinds counted without a process (machine only): {}", c.dxg_unattributed.iter().cloned().collect::<Vec<_>>().join(", ")));
+    }
+    lines
 }
 
 /// Microseconds the instances in `set` spent on a CPU (scheduled CPU time
@@ -604,7 +671,7 @@ pub(crate) fn report_to(c: &Counts, set: Option<&BTreeSet<usize>>, root: Option<
         ("system call entries", pick(0), true),
         ("file requests (unvalidated list)", pick(FILE_REQ), false),
         ("file cleanup and close", pick(FILE_LIFECYCLE), false),
-        ("DxgKrnl queue, present, signal events", pick(5) + pick(6) + pick(7), false),
+        ("GPU submits (est.), presents, signals", gpu_submits_estimate(pick(5), pick(6)) + pick(6) + pick(7), false),
     ];
     for (name, n, is_sc) in classes {
         if is_sc && !traced {
@@ -619,10 +686,12 @@ pub(crate) fn report_to(c: &Counts, set: Option<&BTreeSet<usize>>, root: Option<
         }).collect();
         println!("  {:<40} {} ({:.0}/s) x {}: {}", name, n, n as f64 / den, what, parts.join(" | "));
     }
+    println!("  GPU submits estimated as QueuePacket starts minus {:.1} per Present (gcal-1: RTX 3070 Ti, NVIDIA 621.47, hardware GPU scheduling on, a FIFO Vulkan swapchain in a window); another driver, scheduling or present mode needs its own calibration", PRESENT_PATH_PACKETS);
     let presents = pick(6);
     if presents > 0 {
-        let sc_per = if traced { format!("{:.1}", pick(0) as f64 / presents as f64) } else { "(not traced)".to_string() };
-        println!("per Present event ({} events, {:.1}/s; not yet validated as frames): {} system calls, {:.1} QueuePacket events, {:.1} file requests", presents, presents as f64 / den, sc_per, pick(5) as f64 / presents as f64, pick(FILE_REQ) as f64 / presents as f64);
+        let p = presents as f64;
+        let sc_per = if traced { format!("{:.1}", pick(0) as f64 / p) } else { "(not traced)".to_string() };
+        println!("per frame ({} Present events, {:.1}/s; one per vkQueuePresentKHR in gcal-1): {} system calls, {:.1} QueuePacket events, {:.1} GPU submits (est.), {:.1} host signals, {:.1} file requests", presents, p / den, sc_per, pick(5) as f64 / p, gpu_submits_estimate(pick(5), presents) as f64 / p, pick(7) as f64 / p, pick(FILE_REQ) as f64 / p);
     }
     if let Some(s) = set {
         let mut fns: Vec<(&String, u64)> = c.dxg_functions.iter().map(|(f, m)| (f, sum(m, &|p| s.contains(&p)))).filter(|x| x.1 > 0).collect();
@@ -694,7 +763,7 @@ SysCallEnter, 83, other.exe (200), 8, 0xfffff80000000010, ntoskrnl.exe!\"Unknown
             ("system calls", 3, 41096), ("file requests (unvalidated list)", 2, 27397),
             ("  Read", 2, 27397), ("disk I/O", 0, 0), ("virtual memory", 0, 0),
             ("processes and threads started", 1, 13699), ("DxgKrnl QueuePacket start events", 2, 27397),
-            ("DxgKrnl Present events", 1, 13699), ("DxgKrnl CPU signal events", 0, 0),
+            ("DxgKrnl Present events (frames)", 1, 13699), ("DxgKrnl host signals", 0, 0),
             ("DxgKrnl profiler entries (nested)", 2, 27397), ("file handle cleanup and close", 0, 0),
             ("file name and rundown records", 0, 0), ("file events, unclassified", 0, 0),
             ("  system calls into ntoskrnl.exe", 2, 27397), ("  system calls into win32k.sys", 1, 13699),
@@ -705,9 +774,11 @@ SysCallEnter, 83, other.exe (200), 8, 0xfffff80000000010, ntoskrnl.exe!\"Unknown
             ("system call entries", 3, 41096, "system call"),
             ("file requests (unvalidated list)", 2, 27397, "round trip"),
             ("file cleanup and close", 0, 0, "round trip"),
-            ("DxgKrnl queue, present, signal events", 3, 41096, "round trip"),
+            // 2 QueuePacket starts - 16.9 x 1 Present -> 0 submits; + 1 Present
+            ("GPU submits (est.), presents, signals", 1, 13699, "round trip"),
         ] { expected.push(format!("  {name:<40} {count} ({rate}/s) x {what}: ")); }
-        expected.push("per Present event (1 events, 13698.6/s; not yet validated as frames): 3.0 system calls, 2.0 QueuePacket events, 2.0 file requests".into());
+        expected.push("  GPU submits estimated as QueuePacket starts minus 16.9 per Present (gcal-1: RTX 3070 Ti, NVIDIA 621.47, hardware GPU scheduling on, a FIFO Vulkan swapchain in a window); another driver, scheduling or present mode needs its own calibration".into());
+        expected.push("per frame (1 Present events, 13698.6/s; one per vkQueuePresentKHR in gcal-1): 3.0 system calls, 2.0 QueuePacket events, 0.0 GPU submits (est.), 0.0 host signals, 2.0 file requests".into());
         assert_eq!(lines, expected);
         assert!(crate::profile::fixture_lines(DUMP, false, false, None).is_empty());
     }
@@ -998,5 +1069,98 @@ FileIoRead, 400, other.exe (11), 6, x (1)
         let no_tids = dump.replace("New TID", "NewThread").replace("Old TID", "OldThread");
         let (_, c) = read(no_tids.as_bytes()).unwrap();
         assert_eq!(oncpu_us(&c, &roots_by_name(&c, "root.exe")), None);
+    }
+
+    #[test]
+    fn every_dxgkrnl_event_kind_is_counted_per_process() {
+        // GPU calibration (2026-12-13): every DxgKrnl kind, grouped or not,
+        // per instance; a kind without a process column counts machine-wide
+        // only; events of a pid after its end stay outside the tree.
+        let dump = "\
+BeginHeader
+P-Start,  TimeStamp,     Process Name ( PID),  ParentPID,  SessionID
+P-End,  TimeStamp,     Process Name ( PID),  ParentPID,  SessionID
+Microsoft-Windows-DxgKrnl/Present/win:Info,  TimeStamp,     Process Name ( PID),   ThreadID, CPU, hContext
+Microsoft-Windows-DxgKrnl/QueuePacket/win:Start,  TimeStamp,     Process Name ( PID),   ThreadID, CPU, hContext
+Microsoft-Windows-DxgKrnl/DmaPacket/win:Info,  TimeStamp,     Process Name ( PID),   ThreadID, CPU, hContext
+Microsoft-Windows-DxgKrnl/VSyncInterrupt/win:Info,  TimeStamp, CPU, VidPnTargetId
+EndHeader
+P-Start, 10, gc.exe (10), 4, 1
+P-Start, 11, other.exe (11), 4, 1
+Microsoft-Windows-DxgKrnl/DmaPacket/win:Info, 20, gc.exe (10), 5, 0, 0x1
+Microsoft-Windows-DxgKrnl/DmaPacket/win:Info, 21, gc.exe (10), 5, 0, 0x1
+Microsoft-Windows-DxgKrnl/DmaPacket/win:Info, 22, other.exe (11), 6, 0, 0x2
+Microsoft-Windows-DxgKrnl/VSyncInterrupt/win:Info, 23, 0, 1
+Microsoft-Windows-DxgKrnl/QueuePacket/win:Start, 24, gc.exe (10), 5, 0, 0x1
+Microsoft-Windows-DxgKrnl/Present/win:Info, 25, gc.exe (10), 5, 0, 0x1
+P-End, 30, gc.exe (10), 4, 1
+Microsoft-Windows-DxgKrnl/DmaPacket/win:Info, 31, gc.exe (10), 5, 0, 0x1
+";
+        let (_, c) = read(dump.as_bytes()).unwrap();
+        let tree_set = tree(&c, &roots_by_name(&c, "gc.exe"));
+        let kinds = |set: Option<&BTreeSet<usize>>| dxg_kind_counts(&c, set);
+        assert_eq!(kinds(Some(&tree_set)), vec![
+            ("DmaPacket/win:Info".to_string(), 2),
+            ("Present/win:Info".to_string(), 1),
+            ("QueuePacket/win:Start".to_string(), 1),
+        ]);
+        assert_eq!(kinds(None), vec![
+            ("DmaPacket/win:Info".to_string(), 4),
+            ("Present/win:Info".to_string(), 1),
+            ("QueuePacket/win:Start".to_string(), 1),
+            ("VSyncInterrupt/win:Info".to_string(), 1),
+        ]);
+        // The grouped counts are unchanged by the per-kind record.
+        let g = |name: &str| GROUPS.iter().position(|(n, _)| *n == name).unwrap();
+        assert_eq!(c.by_inst.iter().filter(|((gg, _), _)| *gg == g("DxgKrnl QueuePacket start events")).map(|(_, v)| *v).sum::<u64>(), 1);
+        assert_eq!(c.malformed_rows, 0);
+        let lines = dxg_kind_lines(&c, Some(&tree_set));
+        assert_eq!(lines[0], "DxgKrnl events by kind (tree; whole machine beside it):");
+        assert_eq!(lines[1], format!("  {:<60} {:>10} {:>12}", "DmaPacket/win:Info", 2, 4));
+        assert_eq!(lines.last().unwrap(), "  kinds counted without a process (machine only): VSyncInterrupt/win:Info");
+    }
+
+    #[test]
+    fn gpu_rows_follow_the_gcal_1_calibration() {
+        // gcal-1 (2026-12-19): one Present per vkQueuePresentKHR; one
+        // QueuePacket start per vkQueueSubmit plus about 16.9 per present
+        // (the present path); one SignalSynchronizationObjectFromCpu per host
+        // signal, while VidSchiSignalSynchronizationObjectFromCpu also rises
+        // for semaphore-free submits and is not counted as a signal.
+        let mut dump = String::from("\
+BeginHeader
+P-Start,  TimeStamp,     Process Name ( PID),  ParentPID,  SessionID
+Microsoft-Windows-DxgKrnl/Present/win:Info,  TimeStamp,     Process Name ( PID),   ThreadID, CPU, hContext
+Microsoft-Windows-DxgKrnl/QueuePacket/win:Start,  TimeStamp,     Process Name ( PID),   ThreadID, CPU, hContext
+Microsoft-Windows-DxgKrnl/SignalSynchronizationObjectFromCpu/win:Info,  TimeStamp,     Process Name ( PID),   ThreadID, CPU, hContext
+Microsoft-Windows-DxgKrnl/VidSchiSignalSynchronizationObjectFromCpu/win:Info,  TimeStamp,     Process Name ( PID),   ThreadID, CPU, hContext
+EndHeader
+P-Start, 10, gc.exe (10), 4, 1
+");
+        let mut ts = 20;
+        let mut ev = |name: &str, n: usize, dump: &mut String| for _ in 0..n {
+            dump.push_str(&format!("Microsoft-Windows-DxgKrnl/{name}, {ts}, gc.exe (10), 5, 0, 0x1\n"));
+            ts += 1;
+        };
+        ev("Present/win:Info", 2, &mut dump);
+        ev("QueuePacket/win:Start", 40, &mut dump);
+        ev("SignalSynchronizationObjectFromCpu/win:Info", 1, &mut dump);
+        ev("VidSchiSignalSynchronizationObjectFromCpu/win:Info", 3, &mut dump);
+        let (_, c) = read(dump.as_bytes()).unwrap();
+        let set = tree(&c, &roots_by_name(&c, "gc.exe"));
+        let g = |name: &str| GROUPS.iter().position(|(n, _)| *n == name).unwrap();
+        let t = |gi: usize| c.by_inst.iter().filter(|((gg, p), _)| *gg == gi && set.contains(p)).map(|(_, v)| *v).sum::<u64>();
+        assert_eq!(t(g("DxgKrnl host signals")), 1, "only SignalSynchronizationObjectFromCpu is a host signal");
+        assert_eq!(t(g("DxgKrnl Present events (frames)")), 2);
+        // 40 - 16.9 x 2 = 6.2 -> 6 submits; never below zero.
+        assert_eq!(gpu_submits_estimate(40, 2), 6);
+        assert_eq!(gpu_submits_estimate(10, 2), 0);
+        let mut lines = Vec::new();
+        report_to(&c, Some(&set), None, &[], &[], |line| lines.push(line));
+        assert!(lines.iter().any(|l| l.starts_with(&format!("  {:<40} 9 (", "GPU submits (est.), presents, signals"))),
+            "6 estimated submits + 2 presents + 1 host signal are priced, not 40 + 2 + 3: {lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("  GPU submits estimated as QueuePacket starts minus 16.9 per Present")));
+        assert!(lines.iter().any(|l| l.starts_with("per frame (2 Present events,") && l.contains("20.0 QueuePacket events, 3.0 GPU submits (est.)")), "{lines:?}");
+        assert!(!lines.iter().any(|l| l.contains("not yet validated as frames")));
     }
 }

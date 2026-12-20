@@ -583,7 +583,65 @@ recorded only
 - **Trace files.** The trace, dump and sampler files stay under `%TEMP%`
   until the owner's review.
 
-Steps 2 (GPU calibration) and 3 (the Meridian trace) are not started.
+Step 2, the GPU calibration, was prepared on 2026-12-13 after the owner
+said to continue with the next phase. The program
+[`gpu-calib.cpp`](experiments/crossing-rates/gpu-calib/gpu-calib.cpp)
+has eight phases of known submits, presents and host signals. Its
+predictions and run sheet are in the
+[README](experiments/crossing-rates/README.md#gpu-calibration-prepared-2026-12-13-not-run).
+The analyzer gained `--dxg-kinds`, a count of every DxgKrnl event kind per
+process. The CMake build and an untraced dry run at F = 60 were done on
+2026-12-13 at 08:22. Every phase printed its planned counts, with
+`present_mode fifo`
+([dry run](experiments/crossing-rates/README.md#gpu-calibration-prepared-2026-12-13-not-run)).
+On 2026-12-19 the owner said to continue. `dxdiag` then showed hardware
+GPU scheduling on, which contradicts the earlier inference of software
+scheduling. The host was not quiet: another lane's cargo and rustc
+builds and Codex were running, and Discord was open. At 22:53 the owner
+said the machine was quiet, and `gcal-1` ran with the owner at the
+elevated shell
+([result](experiments/crossing-rates/README.md#result-gcal-1-2026-12-19)).
+The run is valid on the recorded conditions: 0 lost events, the
+completeness check passed, every stdout line was as planned, and the
+trace script ended with `exit 0 (merged)`. The owner has not confirmed
+that the window stayed visible or that they kept hands off. The
+baselines differ in context switches, which were not a predicted
+quantity. On 2026-12-20 the owner accepted the run as valid.
+
+The mappings held one to one:
+- One `Present` per `vkQueuePresentKHR` (0.998 per frame).
+- One `QueuePacket` start per `vkQueueSubmit` call, not per command
+  buffer (0.993).
+- One CPU-signal event per `vkSignalSemaphore` (0.999).
+
+Two things were refuted or unexpected:
+- **A present adds about 16.9 queue packets per frame** in the program's
+  process, so `p1` gave 17.9 against the predicted 1–6.
+- **The old signal row double-counted:** it also counted each submit
+  that carries no semaphore, so such a submit was priced in two rows.
+
+A windowed FIFO frame costs about 61 system calls, and each extra submit
+about one more, into `win32k.sys`. Draw calls are not tested.
+
+On 2026-12-20 the owner said to fix the analyzer and delete the traces.
+The analyzer revision:
+- Frames are counted by `Present`.
+- Host signals are counted from `SignalSynchronizationObjectFromCpu`.
+- Submits are estimated as queue packets minus 16.9 per present.
+- The priced GPU class is estimated submits plus presents plus host
+  signals.
+
+On the kept dump, before deletion, the estimate came within 0.2 per
+frame of the true submits. A test covers the revision, and all 68 tests
+pass. The trace, the dump and the sampler's files are deleted.
+
+The constant holds only for this driver, hardware scheduling and a FIFO
+window. Meridian's present mode must be recorded before its trace.
+Step 3, the Meridian trace, is the next step. It needs the orchestration
+session's go and the owner at an elevated shell.
+
+A leftover from 2026-12-12 is still in `%TEMP%\crossing-rates`:
+`fcal-1.csv` (1.5 GB) and its stdout file. It awaits the owner's word.
 Next comes work on
 the three measured kinds of app: builds (cache and memory, then core
 use, which serves all three), games (GPU placement) and local inference. Each evaluation may reorder,
